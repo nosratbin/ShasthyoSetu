@@ -1,0 +1,311 @@
+// End-to-end proof that every Neon service is wired. Needs the app running (npm run start) on BASE_URL.
+// Run: npm run smoke
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+
+process.loadEnvFile(".env.local");
+const BASE = process.env.BASE_URL ?? "http://localhost:3000";
+const results: [string, string][] = [];
+const ok = (name: string, detail: string) => { results.push([name, `PASS  ${detail}`]); };
+const fail = (name: string, e: unknown) => { results.push([name, `FAIL  ${e instanceof Error ? e.message : String(e)}`]); };
+
+async function step(name: string, fn: () => Promise<string>) {
+  try { ok(name, await fn()); } catch (e) { fail(name, e); }
+}
+
+async function main() {
+  const { pool } = await import("../src/db/index");
+  const { putObject, signedDownloadUrl, deleteObject } = await import("../src/lib/storage");
+  const { listModels } = await import("../src/lib/ai");
+
+  await step("postgres", async () => {
+    const { rows } = await pool.query(
+      "select (select count(*) from organizations where is_demo)::int orgs, (select count(*) from ambulances)::int ambulances");
+    assert.ok(rows[0].orgs >= 47 && rows[0].ambulances >= 20, "seed data missing");
+    return `${rows[0].orgs} demo organisations, ${rows[0].ambulances} ambulances`;
+  });
+
+  // Auth through the app's own /api/auth proxy, as a browser would.
+  await step("auth", async () => {
+    const email = `smoke-${Date.now()}@example.com`;
+    const password = `Smoke-${randomUUID()}`;
+    const headers = { "Content-Type": "application/json", Origin: BASE };
+    const signUp = await fetch(`${BASE}/api/auth/sign-up/email`, { method: "POST", headers, body: JSON.stringify({ email, password, name: "Smoke Test" }) });
+    assert.equal(signUp.status, 200, `sign-up ${signUp.status} ${await signUp.clone().text()}`);
+
+    const anon = await fetch(`${BASE}/api/v1/me`);
+    assert.equal(anon.status, 401, "protected API must reject anonymous calls");
+
+    const signIn = await fetch(`${BASE}/api/auth/sign-in/email`, { method: "POST", headers, body: JSON.stringify({ email, password }) });
+    assert.equal(signIn.status, 200, `sign-in ${signIn.status}`);
+    const cookie = signIn.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+
+    const me = await fetch(`${BASE}/api/v1/me`, { headers: { cookie } });
+    assert.equal(me.status, 200, `me ${me.status}`);
+    const body = await me.json();
+    assert.deepEqual(body.roles, ["patient"], "first sign-in should get the patient role");
+
+    const bad = await fetch(`${BASE}/api/auth/sign-in/email`, { method: "POST", headers, body: JSON.stringify({ email, password: "wrong-password-123" }) });
+    assert.equal(bad.status, 401, `wrong password should be 401, got ${bad.status}`);
+
+    const page = await fetch(`${BASE}/dashboard`, { redirect: "manual" });
+    assert.ok([302, 307].includes(page.status), `signed-out /dashboard should redirect, got ${page.status}`);
+
+    // Clean up the test identity's app rows (the Neon Auth user stays; it is harmless test data).
+    await pool.query("delete from profiles where user_id = $1", [body.id]);
+    return "sign-up, sign-in, session cookie, 401 for anonymous API, wrong password rejected, page redirect";
+  });
+
+  await step("object-storage", async () => {
+    const key = `smoke/${randomUUID()}.txt`;
+    await putObject(key, "hello from smoke test", "text/plain");
+    const res = await fetch(await signedDownloadUrl(key, 60));
+    assert.equal(await res.text(), "hello from smoke test");
+    await deleteObject(key);
+    return "put, presigned get, delete";
+  });
+
+  await step("functions", async () => {
+    const url = `https://${process.env.NEON_BRANCH_ID}-hello${process.env.NEON_FUNCTION_HOST_SUFFIX}`;
+    const res = await fetch(url);
+    const text = await res.text();
+    assert.equal(res.status, 200, `${res.status} ${text}`);
+    return `hello function answered "${text}"`;
+  });
+
+  await step("realtime", async () => {
+    // Same module instance as the app's query builder (avoids the ESM/CJS dual-package split).
+    const { createRealtime, ambulanceFleetQuery } = await import("../src/lib/realtime");
+    const rt = createRealtime({
+      url: process.env.NEON_REALTIME_URL!, secret: process.env.NEON_REALTIME_SECRET!,
+      db: new URL(process.env.DATABASE_URL!).pathname.slice(1),
+    });
+    try {
+      const sub = await rt.subscribe(ambulanceFleetQuery());
+      const { rows } = await pool.query("select id, lat from ambulances where is_demo limit 1");
+      const changed = new Promise<void>((resolve, reject) => {
+        const t = setTimeout(() => reject(new Error("no change event within 20s")), 20000);
+        sub.onChange(() => { clearTimeout(t); resolve(); });
+      });
+      await new Promise((r) => setTimeout(r, 1500)); // let the initial snapshot arrive first
+      await pool.query("update ambulances set lat = lat + 0.0001, location_updated_at = now() where id = $1", [rows[0].id]);
+      await changed;
+      await pool.query("update ambulances set lat = $2 where id = $1", [rows[0].id, rows[0].lat]);
+      return "live query received an ambulance location change";
+    } finally {
+      rt.close();
+    }
+  });
+
+  // Phase 1 public directory: shapes, filters, and that private fields never leave the server.
+  await step("directory-api", async () => {
+    const get = async (path: string) => {
+      const res = await fetch(`${BASE}/api/v1${path}`);
+      assert.equal(res.status, 200, `${path} ${res.status}`);
+      return res.json();
+    };
+    const { hospitals } = await get("/hospitals?icu=true&specialty=Cardiology");
+    assert.ok(hospitals.length >= 1 && hospitals.every((h: { icuFree: number }) => h.icuFree > 0), "icu filter");
+    assert.ok(hospitals[0].specialtyMatch && "capacityUpdatedAt" in hospitals[0], "ranking/specialty fields");
+    const { pharmacies } = await get("/pharmacies");
+    assert.equal(pharmacies.length, 40);
+    assert.ok(pharmacies.every((p: { openNow: unknown }) => typeof p.openNow === "boolean"));
+    const { ambulances } = await get("/ambulances");
+    assert.ok(ambulances.length >= 20 && !("driverPhone" in ambulances[0]) && !("driverName" in ambulances[0]), "ambulance privacy");
+    const { donors } = await get("/donors?bloodGroup=O%2B");
+    assert.ok(donors.every((d: Record<string, unknown>) => d.bloodGroup === "O+" && !("userId" in d) && !("fullName" in d)), "donor privacy");
+    assert.equal((await fetch(`${BASE}/api/v1/donors?bloodGroup=Z`)).status, 400, "invalid params must be 400");
+    const sealed = await (await fetch(`${BASE}/api/v1/realtime/ambulances`, { method: "POST" })).json();
+    assert.ok(sealed.capability && sealed.queryFingerprint, "realtime renewal returns a sealed query");
+    for (const page of ["/map", "/icu", "/pharmacies", "/donors"]) {
+      assert.equal((await fetch(`${BASE}${page}`, { redirect: "manual" })).status, 200, `${page} must be public`);
+    }
+    return "hospitals ranked+filtered, 40 pharmacies, no driver/donor identity, 400 on bad input, renewal, 4 public pages";
+  });
+
+  // Phase 2: scan → request → OTP / in-app approval → doctor read (logged) → revoke → 403. Uses the demo accounts.
+  await step("consent", async () => {
+    const pw = process.env.DEMO_USER_PASSWORD;
+    assert.ok(pw, "DEMO_USER_PASSWORD missing; run npm run db:demo-users first");
+    const signIn = async (email: string) => {
+      const r = await fetch(`${BASE}/api/auth/sign-in/email`, {
+        method: "POST", headers: { "Content-Type": "application/json", Origin: BASE }, body: JSON.stringify({ email, password: pw }),
+      });
+      assert.equal(r.status, 200, `sign-in ${email} ${r.status}`);
+      return r.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+    };
+    const as = (cookie: string) => async (path: string, method = "GET", body?: unknown) => {
+      const r = await fetch(`${BASE}/api/v1${path}`, {
+        method, headers: { cookie, "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined,
+      });
+      return { status: r.status, body: await r.json().catch(() => ({})) };
+    };
+    const patient = as(await signIn("demo-patient@example.com"));
+    const reception = as(await signIn("demo-reception@example.com"));
+    const doctor = as(await signIn("demo-doctor@example.com"));
+
+    const card = (await patient("/card")).body;
+    assert.match(card.healthId, /^SS-\d{4}-\d{4}-\d{4}$/);
+    const { orgs } = (await reception("/checkin/orgs")).body;
+    const orgId = orgs[0].id;
+
+    assert.equal((await patient("/checkin/lookup", "POST", { orgId, healthId: card.healthId })).status, 403, "patients cannot use check-in");
+    const look = await reception("/checkin/lookup", "POST", { orgId, healthId: card.healthId });
+    assert.equal(look.status, 200, JSON.stringify(look.body));
+    assert.deepEqual(Object.keys(look.body).sort(), ["age", "cardId", "healthId", "name"], "reception must see identity only");
+
+    const { doctors } = (await reception(`/checkin/doctors?orgId=${orgId}`)).body;
+    const doctorId = doctors[0].id;
+    const newRequest = async () => {
+      const r = await reception("/checkin/requests", "POST", { orgId, cardId: look.body.cardId, doctorId, scopes: ["summary"], durationHours: 1 });
+      assert.equal(r.status, 201, JSON.stringify(r.body));
+      return r.body.requestId as string;
+    };
+
+    // Path A: OTP read out to reception (code comes from the simulated-SMS inbox).
+    const reqA = await newRequest();
+    const { rows: [sms] } = await pool.query("select body from notifications where data->>'requestId' = $1", [reqA]);
+    const otp = sms.body.match(/code is (\d{6})/)[1];
+    assert.equal((await reception(`/checkin/requests/${reqA}/otp`, "POST", { otp: otp === "000000" ? "111111" : "000000" })).status, 403, "wrong OTP");
+    const okA = await reception(`/checkin/requests/${reqA}/otp`, "POST", { otp });
+    assert.equal(okA.status, 200, JSON.stringify(okA.body));
+    const grantA = okA.body.grant.id;
+    assert.equal((await reception(`/checkin/requests/${reqA}/otp`, "POST", { otp })).status, 409, "OTP cannot be reused");
+
+    const logsBefore = (await pool.query("select count(*)::int n from access_logs where grant_id = $1", [grantA])).rows[0].n;
+    const read = await doctor(`/doctor/patients/${grantA}`);
+    assert.equal(read.status, 200, JSON.stringify(read.body));
+    assert.ok(read.body.allergies && read.body.bloodGroup, "summary fields");
+    const logsAfter = (await pool.query("select count(*)::int n from access_logs where grant_id = $1", [grantA])).rows[0].n;
+    assert.equal(logsAfter, logsBefore + 1, "every read is logged");
+    assert.equal((await reception(`/doctor/patients/${grantA}`)).status, 403, "only the named doctor can read");
+
+    assert.equal((await patient(`/card/grants/${grantA}`, "DELETE")).status, 200);
+    assert.equal((await doctor(`/doctor/patients/${grantA}`)).status, 403, "revoked grant must stop reads");
+
+    // Path B: patient approves in the app. First prove the live approval prompt receives the new request.
+    const me = (await patient("/me")).body;
+    const renewed = await patient("/realtime/my-requests", "POST", { userId: me.id });
+    assert.ok(renewed.status === 200 && renewed.body.capability && renewed.body.queryFingerprint, `renewal ${renewed.status}`);
+    const { createRealtime, pendingRequestsQuery } = await import("../src/lib/realtime");
+    const rt = createRealtime({ url: process.env.NEON_REALTIME_URL!, secret: process.env.NEON_REALTIME_SECRET!, db: new URL(process.env.DATABASE_URL!).pathname.slice(1) });
+    let reqB: string;
+    try {
+      const sub = await rt.subscribe(pendingRequestsQuery(card.id));
+      await new Promise((r) => setTimeout(r, 1500)); // initial snapshot first
+      const arrived = new Promise<void>((resolve, reject) => {
+        const t = setTimeout(() => reject(new Error("live approval prompt got no change within 20s")), 20000);
+        sub.onChange(() => { clearTimeout(t); resolve(); });
+      });
+      reqB = await newRequest();
+      await arrived;
+      assert.ok(sub.getSnapshot().data?.some((r) => r.id === reqB), "live rows include the new request");
+    } finally {
+      rt.close();
+    }
+    const pending = (await patient("/card/requests")).body.requests;
+    assert.ok(pending.some((r: { id: string }) => r.id === reqB) && !("otpHash" in pending[0]), "pending list, no OTP hash");
+    const okB = await patient(`/card/requests/${reqB}`, "POST", { action: "approve" });
+    assert.equal(okB.status, 200, JSON.stringify(okB.body));
+    assert.equal((await doctor(`/doctor/patients/${okB.body.grant.id}`)).status, 200);
+    assert.equal((await patient(`/card/grants/${okB.body.grant.id}`, "DELETE")).status, 200);
+
+    // Live-query renewal refuses a page loaded for someone else.
+    assert.equal((await patient("/realtime/my-requests", "POST", { userId: "someone-else" })).status, 401);
+
+    // Emergency page: public, shows blood group, unknown token is not an error page.
+    const emg = await fetch(`${BASE}/e/${card.emergencyToken}`);
+    assert.equal(emg.status, 200);
+    assert.ok((await emg.text()).includes("EMERGENCY INFORMATION"));
+    assert.ok((await (await fetch(`${BASE}/e/not-a-real-token-xxxxxx`)).text()).includes("not valid"));
+    return "identity-only lookup, OTP (wrong/right/no reuse), live approval prompt + renewal, in-app approve, logged read, other staff 403, revoke → 403, emergency page";
+  });
+
+  // Phase 3: doctor directory, capacity under parallel booking, payment state machine, cancel → refund, queue.
+  await step("booking", async () => {
+    const pw = process.env.DEMO_USER_PASSWORD!;
+    const signIn = async (email: string) => {
+      const r = await fetch(`${BASE}/api/auth/sign-in/email`, {
+        method: "POST", headers: { "Content-Type": "application/json", Origin: BASE }, body: JSON.stringify({ email, password: pw }),
+      });
+      assert.equal(r.status, 200, `sign-in ${email} ${r.status}`);
+      return r.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+    };
+    const as = (cookie: string) => async (path: string, method = "GET", body?: unknown) => {
+      const r = await fetch(`${BASE}/api/v1${path}`, { method, headers: { cookie, "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+      return { status: r.status, body: await r.json().catch(() => ({})) };
+    };
+    const patient = as(await signIn("demo-patient@example.com"));
+    const other = as(await signIn("demo-reception@example.com")); // also has the patient role
+    const doctor = as(await signIn("demo-doctor@example.com"));
+
+    const { doctors } = await (await fetch(`${BASE}/api/v1/doctors`)).json();
+    assert.ok(doctors.length >= 12, "doctor directory");
+    assert.equal((await fetch(`${BASE}/doctors`, { redirect: "manual" })).status, 200, "/doctors is public");
+
+    // A capacity-1 session tomorrow, created by the demo doctor through the API.
+    const { body: sess } = await doctor("/doctor/sessions");
+    assert.ok(Array.isArray(sess.sessions));
+    const { rows: [aff] } = await pool.query(
+      "select a.id from doctor_affiliations a join doctors d on d.user_id = a.doctor_id where d.bmdc_reg_no = 'DEMO-A-00001' limit 1");
+    const tomorrow = new Date(Date.now() + 6 * 3600_000 + 86400_000).toISOString().slice(0, 10);
+    assert.equal((await doctor("/doctor/sessions", "POST", { affiliationId: aff.id, date: "2020-01-01", start: "09:00", end: "10:00", capacity: 1 })).status, 400, "past session refused");
+    const made = await doctor("/doctor/sessions", "POST", { affiliationId: aff.id, date: tomorrow, start: "06:00", end: "06:30", capacity: 1 });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    const sessionId = made.body.id;
+    try {
+      // Two patients race for the last seat: exactly one wins.
+      const race = await Promise.all([patient("/appointments", "POST", { sessionId }), other("/appointments", "POST", { sessionId })]);
+      assert.deepEqual(race.map((r) => r.status).sort(), [201, 409], `race ${race.map((r) => r.status)}`);
+      const mine = race.find((r) => r.status === 201)!;
+      const winner = race[0].status === 201 ? patient : other;
+      assert.equal((await winner("/appointments", "POST", { sessionId })).status, 409, "no double booking");
+      assert.equal(mine.body.serialNo, 1);
+      const apptId = mine.body.id;
+
+      // Fail, then retry and pay.
+      const p1 = await winner(`/appointments/${apptId}/payments`, "POST", { method: "bkash" });
+      assert.equal(p1.status, 201);
+      assert.equal((await winner(`/payments/${p1.body.id}/confirm`, "POST", { outcome: "fail" })).body.status, "failed");
+      const p2 = await winner(`/appointments/${apptId}/payments`, "POST", { method: "nagad" });
+      const paid = await winner(`/payments/${p2.body.id}/confirm`, "POST", { outcome: "success" });
+      assert.equal(paid.body.status, "paid");
+      assert.match(paid.body.receiptNo, /^SSR-\d{8}-\d{6}$/);
+      assert.equal((await winner(`/payments/${p2.body.id}/confirm`, "POST", { outcome: "success" })).status, 409, "no double payment");
+      assert.equal((await winner(`/appointments/${apptId}/payments`, "POST", { method: "card" })).status, 409, "already paid");
+      const otherUser = winner === patient ? other : patient;
+      assert.equal((await otherUser(`/payments/${p2.body.id}/confirm`, "POST", { outcome: "success" })).status, 404, "cannot touch others' payments");
+
+      // Cancel → refund; the seat frees up.
+      const c = await winner(`/appointments/${apptId}/cancel`, "POST");
+      assert.ok(c.status === 200 && c.body.refunded, `cancel ${c.status}`);
+      assert.equal((await winner(`/appointments/${apptId}`)).body.payment.status, "refunded");
+      const again = await otherUser("/appointments", "POST", { sessionId });
+      assert.equal(again.status, 201, "freed seat can be booked");
+      assert.equal(again.body.serialNo, 2, "cancelled serials are not reused");
+      const cash = await otherUser(`/appointments/${again.body.id}/payments`, "POST", { method: "cash" });
+      assert.ok(cash.status === 201 && cash.body.checkoutUrl === null, "cash has no online checkout");
+      assert.equal((await otherUser(`/payments/${cash.body.id}/confirm`, "POST", { outcome: "success" })).status, 409, "cash is paid at the counter");
+
+      const { orgs } = (await other("/checkin/orgs")).body;
+      assert.equal((await other(`/checkin/queue?orgId=${orgs[0].id}`)).status, 200);
+      assert.equal((await patient(`/checkin/queue?orgId=${orgs[0].id}`)).status, 403, "queue is staff-only");
+    } finally {
+      await pool.query("delete from doctor_sessions where id = $1", [sessionId]);
+    }
+    return "public directory, past session refused, 1-seat race (201+409), no double booking, fail→retry→paid+receipt, no double pay, cancel→refund, serials not reused, cash, staff-only queue";
+  });
+
+  await step("ai-gateway", async () => {
+    const models = await listModels();
+    const enabled = models.filter((m) => m.enabled !== false);
+    if (!enabled.length) throw new Error(`gateway reachable (${models.length} models listed) but none enabled: ${models[0]?.unavailable_reason ?? "unknown"} — buy AI Gateway credits`);
+    return `${enabled.length} models enabled`;
+  });
+
+  await pool.end();
+  for (const [name, r] of results) console.log(`${name.padEnd(15)} ${r}`);
+  if (results.some(([, r]) => r.startsWith("FAIL"))) process.exitCode = 1;
+}
+
+main().catch((e) => { console.error(e); process.exit(1); });

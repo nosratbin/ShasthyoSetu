@@ -1,0 +1,34 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796311207111,
+      "tag": "0000_phase0_core",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796315799683,
+      "tag": "0001_phase2_consent",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796315893579,
+      "tag": "0002_phase2_notifications",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796317862179,
+      "tag": "0003_phase3_booking",
+      "breakpoints": true
+    }
+  ]
+}

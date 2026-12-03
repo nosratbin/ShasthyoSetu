@@ -1,0 +1,94 @@
+// Creates the demo sign-in accounts (one per main role) through the app's own auth route. Re-runnable.
+// Needs the app running (npm run dev or start) and DEMO_USER_PASSWORD in .env.local.
+// Run after `npm run db:seed` (re-seeding recreates demo organisations and drops their member links).
+// Run: npm run db:demo-users
+process.loadEnvFile(".env.local");
+const BASE = process.env.BASE_URL ?? "http://localhost:3000";
+const PASSWORD = process.env.DEMO_USER_PASSWORD;
+
+type Demo = {
+  email: string; name: string; roles: ("patient" | "doctor" | "hospital_staff" | "hospital_admin" | "pharmacy" | "admin")[];
+  org?: { name: string; memberRole: string };
+};
+
+const USERS: Demo[] = [
+  { email: "demo-patient@example.com", name: "Rahima Begum (demo)", roles: ["patient"] },
+  { email: "demo-doctor@example.com", name: "Dr. Farhan Kabir (demo)", roles: ["patient", "doctor"],
+    org: { name: "Shapla Specialized Hospital", memberRole: "doctor" } },
+  { email: "demo-hospital@example.com", name: "Shapla Hospital Admin (demo)", roles: ["patient", "hospital_admin"],
+    org: { name: "Shapla Specialized Hospital", memberRole: "admin" } },
+  { email: "demo-reception@example.com", name: "Shapla Reception (demo)", roles: ["patient", "hospital_staff"],
+    org: { name: "Shapla Specialized Hospital", memberRole: "reception" } },
+  { email: "demo-pharmacy@example.com", name: "Shefa Pharmacy Owner (demo)", roles: ["patient", "pharmacy"],
+    org: { name: "Shefa Pharmacy", memberRole: "owner" } },
+  { email: "demo-admin@example.com", name: "Platform Admin (demo)", roles: ["patient", "admin"] },
+];
+
+async function authUserId(u: Demo): Promise<string> {
+  const headers = { "Content-Type": "application/json", Origin: BASE };
+  const up = await fetch(`${BASE}/api/auth/sign-up/email`, { method: "POST", headers, body: JSON.stringify({ email: u.email, password: PASSWORD, name: u.name }) });
+  if (up.ok) return (await up.json()).user.id;
+  // Already registered: sign in to learn the id (also proves the password still works).
+  const inn = await fetch(`${BASE}/api/auth/sign-in/email`, { method: "POST", headers, body: JSON.stringify({ email: u.email, password: PASSWORD }) });
+  if (!inn.ok) throw new Error(`${u.email}: sign-up ${up.status} ${await up.text()}; sign-in ${inn.status}`);
+  return (await inn.json()).user.id;
+}
+
+async function main() {
+  if (!PASSWORD || PASSWORD.length < 12) throw new Error("Set DEMO_USER_PASSWORD (12+ characters) in .env.local");
+  const { db, pool } = await import("../src/db/index");
+  const s = await import("../src/db/schema");
+  const { and, eq, gt, sql } = await import("drizzle-orm");
+  const { newHealthId, newEmergencyToken } = await import("../src/server/consent-rules");
+
+  for (const u of USERS) {
+    const userId = await authUserId(u);
+    await db.insert(s.profiles).values({ userId, fullName: u.name, area: "Mirpur 10", isDemo: true })
+      .onConflictDoUpdate({ target: s.profiles.userId, set: { fullName: u.name, isDemo: true } });
+    await db.insert(s.userRoles).values(u.roles.map((role) => ({ userId, role }))).onConflictDoNothing();
+
+    if (u.roles.includes("patient") && u.email.includes("patient")) {
+      const demoPatient = { sex: "female", dob: "1968-04-12", bloodGroup: "O+" as const, district: "Dhaka", upazila: "Mirpur" };
+      await db.insert(s.patients).values({ userId, ...demoPatient }).onConflictDoUpdate({ target: s.patients.userId, set: demoPatient });
+      // Demo Health Card with fictional emergency info; the Health ID and emergency token are random per database.
+      await db.insert(s.healthCards).values({
+        patientId: userId, healthId: newHealthId(), emergencyToken: newEmergencyToken(),
+        allergies: ["Penicillin"], chronicConditions: ["Type 2 diabetes", "High blood pressure"],
+        currentMedicines: ["Metformin 500 mg", "Amlodipine 5 mg"],
+        emergencyContactName: "Karim Uddin (son, demo)", emergencyContactPhone: "+880 1000-000900",
+      }).onConflictDoNothing();
+    }
+    if (u.roles.includes("doctor")) {
+      await db.insert(s.doctors).values({ userId, bmdcRegNo: "DEMO-A-00001", specialty: "Cardiology", qualifications: "MBBS, FCPS (demo)", feeBdt: 800 })
+        .onConflictDoNothing();
+      // Bookable sessions at Shapla for the next 5 evenings (only added when none are upcoming).
+      const [shapla] = await db.select({ id: s.organizations.id }).from(s.organizations)
+        .where(and(eq(s.organizations.name, "Shapla Specialized Hospital"), eq(s.organizations.isDemo, true)));
+      if (shapla) {
+        await db.insert(s.doctorAffiliations).values({ doctorId: userId, orgId: shapla.id }).onConflictDoNothing();
+        const [aff] = await db.select({ id: s.doctorAffiliations.id }).from(s.doctorAffiliations)
+          .where(and(eq(s.doctorAffiliations.doctorId, userId), eq(s.doctorAffiliations.orgId, shapla.id)));
+        const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(s.doctorSessions)
+          .where(and(eq(s.doctorSessions.affiliationId, aff.id), gt(s.doctorSessions.startsAt, new Date())));
+        if (!n) {
+          const today = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
+          const day = (k: number) => new Date(Date.parse(`${today}T00:00:00Z`) + k * 86400_000).toISOString().slice(0, 10);
+          await db.insert(s.doctorSessions).values([1, 2, 3, 4, 5].map((k) => ({
+            affiliationId: aff.id, startsAt: new Date(`${day(k)}T18:00:00+06:00`), endsAt: new Date(`${day(k)}T21:00:00+06:00`), capacity: 20,
+          })));
+        }
+      }
+    }
+    if (u.org) {
+      const [org] = await db.select({ id: s.organizations.id }).from(s.organizations)
+        .where(and(eq(s.organizations.name, u.org.name), eq(s.organizations.isDemo, true)));
+      if (!org) throw new Error(`Demo organisation "${u.org.name}" missing: run npm run db:seed first`);
+      await db.insert(s.orgMembers).values({ orgId: org.id, userId, memberRole: u.org.memberRole }).onConflictDoNothing();
+    }
+    console.log(`ok  ${u.email.padEnd(28)} ${u.roles.join(", ")}${u.org ? ` @ ${u.org.name}` : ""}`);
+  }
+  await pool.end();
+}
+
+main().catch((e) => { console.error(e); process.exit(1); });
+export {}; // module scope, so `main` does not clash with other scripts
