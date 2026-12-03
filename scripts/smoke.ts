@@ -407,6 +407,159 @@ async function main() {
     return "summary scope 403 on reports/records, write record + prescription, revoke stops writes, hospital upload without listing, sniff + size cap, no storage key sent, free tier refuses real files, logged list/download/read, signed link";
   });
 
+  // Phase 5: owner-only tracker writes (no IDOR), real dose slots only, one row per dose, emergency phrases, CHW add-not-browse.
+  await step("tracker", async () => {
+    const patient = apiAs(await demoSignIn("demo-patient@example.com"));
+    const other = apiAs(await demoSignIn("demo-reception@example.com")); // a different patient
+    const otherId = (await other("/me")).body.id;
+    const chw = apiAs(await demoSignIn("demo-chw@example.com"));
+    const me = (await patient("/me")).body;
+    const card = (await patient("/card")).body;
+    const startedAt = new Date();
+    const made: { schedules: string[]; logs: string[]; children: string[] } = { schedules: [], logs: [], children: [] };
+    try {
+      // A dose time 30 minutes from now (markable: up to 60 minutes early is allowed).
+      const t = new Date(Math.floor((Date.now() + 30 * 60_000) / 60_000) * 60_000);
+      const dhaka = new Date(t.getTime() + 6 * 3_600_000).toISOString();
+      const hhmm = dhaka.slice(11, 16);
+      const med = await patient("/tracker/medications", "POST", { name: "Smoke test medicine", dose: "1 tablet", times: [hhmm] });
+      assert.equal(med.status, 201, JSON.stringify(med.body));
+      made.schedules.push(med.body.id);
+      const dose = { scheduleId: med.body.id, scheduledAt: t.toISOString() };
+      assert.equal((await patient("/tracker/doses", "POST", { ...dose, status: "taken" })).status, 200);
+      assert.equal((await patient("/tracker/doses", "POST", { ...dose, status: "skipped" })).status, 200);
+      const { rows } = await pool.query("select status from dose_logs where schedule_id = $1", [med.body.id]);
+      assert.deepEqual(rows.map((r) => r.status), ["skipped"], "one row per dose; the answer can change");
+      assert.equal((await patient("/tracker/doses", "POST", { ...dose, scheduledAt: new Date(t.getTime() + 60_000).toISOString(), status: "taken" })).status, 400, "not a dose time");
+      assert.equal((await other("/tracker/doses", "POST", { ...dose, status: "taken" })).status, 404, "cannot log someone else's dose");
+      assert.equal((await other(`/tracker/medications/${med.body.id}/stop`, "POST")).status, 404, "cannot stop someone else's medicine");
+      const overview = (await patient("/tracker/medications")).body;
+      const sameDhakaDay = dhaka.slice(0, 10) === new Date(Date.now() + 6 * 3_600_000).toISOString().slice(0, 10); // false 23:30-24:00
+      if (sameDhakaDay) assert.ok(overview.today.some((d: { scheduleId: string; status: string }) => d.scheduleId === med.body.id && d.status === "skipped"), "today shows the dose");
+      assert.ok("percent" in overview.adherence7 && "owed" in overview.adherence30, "adherence returned");
+      assert.equal((await patient(`/tracker/medications/${med.body.id}/stop`, "POST")).status, 200);
+      const after = (await patient("/tracker/medications")).body;
+      assert.ok(!after.medicines.find((m: { id: string }) => m.id === med.body.id)?.active, "stopped medicine is no longer active");
+      assert.equal((await patient("/tracker/doses", "POST", { ...dose, status: "taken" })).status, 400, "no dose is owed after stopping");
+
+      // Health log: validated per kind; emergency phrases flagged; private to the patient.
+      const bp = await patient("/tracker/logs", "POST", { kind: "bp", value: { systolic: 128, diastolic: 82 } });
+      assert.equal(bp.status, 201, JSON.stringify(bp.body));
+      made.logs.push(bp.body.id);
+      assert.equal(bp.body.emergency, false);
+      assert.equal((await patient("/tracker/logs", "POST", { kind: "bp", value: { systolic: 70, diastolic: 120 } })).status, 400, "impossible reading");
+      const sym = await patient("/tracker/logs", "POST", { kind: "symptom", value: { text: "chest pain since morning", severity: 3 } });
+      made.logs.push(sym.body.id);
+      assert.equal(sym.body.emergency, true, "emergency phrase detected");
+      assert.ok(!(await other("/tracker/logs")).body.some((l: { id: string }) => l.id === bp.body.id), "logs are private");
+
+      // Children: owner-only, known vaccine codes only.
+      const kid = await patient("/tracker/children", "POST", { name: "Smoke Child", dob: "2026-01-10" });
+      assert.equal(kid.status, 201, JSON.stringify(kid.body));
+      made.children.push(kid.body.id);
+      assert.equal((await patient(`/tracker/children/${kid.body.id}/vaccines`, "POST", { code: "penta1", givenOn: "2026-02-21" })).status, 200);
+      assert.equal((await patient(`/tracker/children/${kid.body.id}/vaccines`, "POST", { code: "made-up", givenOn: "2026-02-21" })).status, 400);
+      assert.equal((await patient(`/tracker/children/${kid.body.id}/vaccines`, "POST", { code: "bcg", givenOn: "2025-12-01" })).status, 400, "before birth");
+      assert.equal((await other(`/tracker/children/${kid.body.id}/vaccines`, "POST", { code: "bcg", givenOn: "2026-01-10" })).status, 404, "not your child");
+      const kids = (await patient("/tracker/children")).body;
+      assert.equal(kids.find((k: { id: string }) => k.id === kid.body.id).vaccines.find((v: { code: string }) => v.code === "penta1").status, "given");
+
+      // Pregnancy: one active at a time.
+      const lmp = new Date(Date.now() - 70 * 86_400_000).toISOString().slice(0, 10);
+      const preg = await other("/tracker/pregnancy", "POST", { lmp });
+      assert.equal(preg.status, 201, JSON.stringify(preg.body));
+      assert.equal((await other("/tracker/pregnancy", "POST", { lmp })).status, 409, "only one active pregnancy");
+      assert.equal((await other("/tracker/pregnancy")).body.weeks, 10);
+      assert.equal((await other("/tracker/pregnancy/end", "POST")).status, 200);
+
+      // CHW: add a visit (+ BP) by Health ID, logged for the patient; cannot read the patient's tracker.
+      const logsBefore = (await pool.query("select count(*)::int n from access_logs where patient_id = $1 and action = 'chw_visit'", [me.id])).rows[0].n;
+      const visit = await chw("/chw/visits", "POST", { healthId: card.healthId, notes: "Smoke test visit", bp: { systolic: 140, diastolic: 90 } });
+      assert.equal(visit.status, 201, JSON.stringify(visit.body));
+      assert.equal((await pool.query("select count(*)::int n from access_logs where patient_id = $1 and action = 'chw_visit'", [me.id])).rows[0].n, logsBefore + 1, "visit is logged");
+      assert.ok((await patient("/tracker/visits")).body.some((v: { id: string }) => v.id === visit.body.id), "patient sees the visit");
+      assert.ok(!(await chw("/tracker/logs")).body.some((l: { value: { systolic?: number } }) => l.value.systolic === 140), "CHW sees only their own tracker");
+      assert.equal((await other("/chw/visits", "POST", { healthId: card.healthId, notes: "x" })).status, 403, "only CHWs record visits");
+      assert.equal((await chw("/chw/visits", "POST", { healthId: card.healthId, notes: "x", referredOrgId: randomUUID() })).status, 400, "unknown referral hospital");
+    } finally {
+      if (made.schedules.length) await pool.query("delete from medication_schedules where id = any($1)", [made.schedules]);
+      if (made.logs.length) await pool.query("delete from health_logs where id = any($1)", [made.logs]);
+      if (made.children.length) await pool.query("delete from children where id = any($1)", [made.children]);
+      await pool.query("delete from pregnancies where patient_id = $1 and created_at >= $2", [otherId, startedAt]);
+      await pool.query("delete from health_logs where patient_id = $1 and recorded_by <> $1 and logged_at >= $2", [me.id, startedAt]);
+      await pool.query("delete from chw_visits where patient_id = $1 and visited_at >= $2", [me.id, startedAt]);
+    }
+    return "dose slots only, one row per dose, no IDOR on doses/medicines/children, stop keeps history, readings validated, emergency phrase flagged, logs private, one active pregnancy, CHW visit by Health ID logged + no browsing";
+  });
+
+  // Phase 6: SOS assigns the nearest free demo ambulance, double tap returns the same trip, owner-only tick/cancel,
+  // and every end (cancel, completion) frees the ambulance. Restores the fleet afterwards.
+  await step("ambulance", async () => {
+    const patient = apiAs(await demoSignIn("demo-patient@example.com"));
+    const other = apiAs(await demoSignIn("demo-reception@example.com"));
+    const me = (await patient("/me")).body;
+    const pickup = { lat: 23.8069, lng: 90.3687 };
+    // A trip left open by manual testing would turn the first request into a "double tap": end it and free its ambulance.
+    await pool.query(`with ended as (update ambulance_requests set status = 'cancelled', cancelled_at = now()
+      where patient_id = $1 and status in ('assigned','en_route','arrived','to_hospital') returning ambulance_id)
+      update ambulances set status = 'available' where id in (select ambulance_id from ended)`, [me.id]);
+    const fleetBefore = (await pool.query("select id, kind, status, lat, lng, location_updated_at from ambulances")).rows;
+    const made: string[] = [];
+    const ambOf = async (id: string) => (await pool.query(
+      "select a.id, a.kind, a.status, a.lat, a.lng from ambulance_requests r join ambulances a on a.id = r.ambulance_id where r.id = $1", [id])).rows[0];
+    try {
+      assert.equal((await patient("/sos", "POST", { lat: 51.5, lng: -0.1 })).status, 400, "pickup outside Bangladesh");
+      const sos = await patient("/sos", "POST", { ...pickup, needIcu: true });
+      assert.equal(sos.status, 201, JSON.stringify(sos.body));
+      made.push(sos.body.id);
+      const again = await patient("/sos", "POST", { ...pickup, needIcu: true });
+      assert.deepEqual([again.status, again.body.id], [200, sos.body.id], "double tap returns the same trip");
+      const amb = await ambOf(sos.body.id);
+      assert.equal(amb.status, "dispatched");
+      if (fleetBefore.some((a) => a.status === "available" && a.kind === "icu")) assert.equal(amb.kind, "icu", "ICU ambulance preferred");
+
+      assert.equal((await other(`/sos/${sos.body.id}/tick`, "POST")).status, 404, "cannot advance someone else's trip");
+      assert.equal((await other(`/sos/${sos.body.id}/cancel`, "POST")).status, 404, "cannot cancel someone else's trip");
+      assert.equal((await other("/realtime/my-trip", "POST", { userId: me.id })).status, 401, "cannot seal another patient's live trip");
+      const tick = await patient(`/sos/${sos.body.id}/tick`, "POST");
+      assert.ok(["assigned", "en_route"].includes(tick.body.status), JSON.stringify(tick.body));
+
+      assert.equal((await patient(`/sos/${sos.body.id}/cancel`, "POST")).status, 200);
+      assert.equal((await ambOf(sos.body.id)).status, "available", "cancel frees the ambulance");
+      assert.equal((await patient(`/sos/${sos.body.id}/cancel`, "POST")).status, 409, "already ended");
+
+      // Two SOS at the same moment both get an ambulance, and different ones (no false "none free").
+      const otherId = (await other("/me")).body.id;
+      await pool.query(`with ended as (update ambulance_requests set status = 'cancelled', cancelled_at = now()
+        where patient_id = $1 and status in ('assigned','en_route','arrived','to_hospital') returning ambulance_id)
+        update ambulances set status = 'available' where id in (select ambulance_id from ended)`, [otherId]);
+      const [a1, a2] = await Promise.all([patient("/sos", "POST", pickup), other("/sos", "POST", pickup)]);
+      assert.deepEqual([a1.status, a2.status], [201, 201], JSON.stringify([a1.body, a2.body]));
+      made.push(a1.body.id, a2.body.id);
+      assert.notEqual((await ambOf(a1.body.id)).id, (await ambOf(a2.body.id)).id, "different ambulances");
+      assert.equal((await patient(`/sos/${a1.body.id}/cancel`, "POST")).status, 200);
+      assert.equal((await other(`/sos/${a2.body.id}/cancel`, "POST")).status, 200);
+
+      // Completion: pretend the trip started 3 hours ago, then one tick finishes it and frees the ambulance.
+      const trip = await patient("/sos", "POST", pickup);
+      assert.equal(trip.status, 201, JSON.stringify(trip.body));
+      made.push(trip.body.id);
+      await pool.query("update ambulance_requests set assigned_at = now() - interval '3 hours' where id = $1", [trip.body.id]);
+      assert.equal((await patient(`/sos/${trip.body.id}/tick`, "POST")).body.status, "completed");
+      const done = (await pool.query("select status, en_route_at, arrived_at, completed_at from ambulance_requests where id = $1", [trip.body.id])).rows[0];
+      assert.ok(done.status === "completed" && done.en_route_at && done.arrived_at && done.completed_at, "all steps stamped");
+      const freed = await ambOf(trip.body.id);
+      assert.equal(freed.status, "available", "completion frees the ambulance");
+      assert.equal(freed.lat, Math.round(freed.lat * 100) / 100, "public fleet position is rounded (no exact pickup on /map)");
+    } finally {
+      if (made.length) await pool.query("delete from ambulance_requests where id = any($1)", [made]);
+      for (const a of fleetBefore) {
+        await pool.query("update ambulances set status = $2, lat = $3, lng = $4, location_updated_at = $5 where id = $1", [a.id, a.status, a.lat, a.lng, a.location_updated_at]);
+      }
+    }
+    return "pickup validated, nearest free (ICU) ambulance dispatched, double tap = same trip, 2 parallel SOS = 2 ambulances, no IDOR on tick/cancel/live query, cancel + completion free the ambulance, steps stamped";
+  });
+
   // Gemini: model reachable, and the fictional sample report gets a summary with code-decided flags.
   await step("gemini", async () => {
     if (!geminiConfigured()) return "SKIP  no GEMINI_API_KEY";

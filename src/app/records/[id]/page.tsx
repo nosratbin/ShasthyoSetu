@@ -46,7 +46,6 @@ async function Report({ params }: Pick<PageProps<"/records/[id]">, "params">) {
       <h1 className="text-4xl">{report.title}</h1>
       <p className="mt-2 text-muted-foreground">
         {KIND_LABEL[report.kind]} · {formatDate(report.createdAt)} · {Math.max(1, Math.round(report.sizeBytes / 1024))} KB
-        {report.isDemo && " · Sample report with invented values"}
       </p>
       <div className="mt-6"><OpenFile endpoint={`/api/v1/records/reports/${report.id}`} /></div>
 
@@ -61,7 +60,7 @@ async function Report({ params }: Pick<PageProps<"/records/[id]">, "params">) {
           </>
         ) : (
           <p className="mt-2 rounded-xl bg-secondary p-4 text-muted-foreground">
-            Explanations are available for sample reports only for now. Your own files are never sent to an AI service.
+            Explanations are not available for this file yet. Your files are never sent to an AI service.
           </p>
         )}
         {ordered.map((s) => (

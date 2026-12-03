@@ -36,6 +36,27 @@
       "when": 1796319556612,
       "tag": "0004_phase4_records",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796325293151,
+      "tag": "0005_phase5_tracking",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796326065552,
+      "tag": "0006_phase5_stopped_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796326873677,
+      "tag": "0007_phase6_ambulance",
+      "breakpoints": true
     }
   ]
 }

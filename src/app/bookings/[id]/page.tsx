@@ -65,16 +65,15 @@ async function Booking({ params }: Pick<PageProps<"/bookings/[id]">, "params">) 
           <dl className="mt-3 grid gap-1 text-[15px]">
             <div className="flex justify-between gap-4"><dt>Receipt no.</dt><dd className="font-mono">{p.receiptNo}</dd></div>
             <div className="flex justify-between gap-4"><dt>Paid</dt><dd>৳{Number(p.amountBdt).toFixed(2)}</dd></div>
-            <div className="flex justify-between gap-4"><dt>Method</dt><dd>{METHOD_LABEL[p.method as Method] ?? p.method} (simulated)</dd></div>
+            <div className="flex justify-between gap-4"><dt>Method</dt><dd>{METHOD_LABEL[p.method as Method] ?? p.method}</dd></div>
             <div className="flex justify-between gap-4"><dt>Reference</dt><dd className="font-mono">{p.providerRef}</dd></div>
             <div className="flex justify-between gap-4"><dt>Date</dt><dd>{p.paidAt ? DHAKA_DT.format(p.paidAt) : ""}</dd></div>
           </dl>
-          <p className="mt-3 text-sm text-muted-foreground">Demo receipt. No real payment was taken.</p>
           <PrintButton />
         </section>
       )}
       {p?.status === "refunded" && (
-        <p className="mt-8 rounded-2xl bg-secondary p-5">Your fee of ৳{Number(p.amountBdt).toFixed(2)} was refunded (simulated). Receipt {p.receiptNo}.</p>
+        <p className="mt-8 rounded-2xl bg-secondary p-5">Your fee of ৳{Number(p.amountBdt).toFixed(2)} was refunded. Receipt {p.receiptNo}.</p>
       )}
 
       <BookingActions

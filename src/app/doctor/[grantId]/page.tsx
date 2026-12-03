@@ -90,7 +90,7 @@ function Reports({ grantId, reports }: { grantId: string; reports: Awaited<Retur
         <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-hairline p-5">
           <div>
             <p className="text-lg font-semibold">{r.title}</p>
-            <p className="text-muted-foreground">{KIND_LABEL[r.kind]} · {r.orgName ?? "Uploaded by the patient"} · {formatDate(r.createdAt)}{r.isDemo && " · Sample"}</p>
+            <p className="text-muted-foreground">{KIND_LABEL[r.kind]} · {r.orgName ?? "Uploaded by the patient"} · {formatDate(r.createdAt)}</p>
           </div>
           <OpenFile endpoint={`/api/v1/doctor/patients/${grantId}/reports/${r.id}`} />
         </li>

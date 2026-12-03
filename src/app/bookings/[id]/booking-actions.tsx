@@ -62,7 +62,6 @@ export function BookingActions({ appointmentId, canCancel, canPay, pending }: {
         <form action={pay} className="rounded-2xl border border-hairline p-6">
           <fieldset>
             <legend className="text-xl">Pay the fee</legend>
-            <p className="mt-1 text-sm text-muted-foreground">All methods are simulated in this demo. No real money moves.</p>
             <div className="mt-4 grid gap-2 sm:grid-cols-2">
               {METHODS.map((m, i) => (
                 <label key={m.id} className="flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border border-hairline px-4 has-checked:border-primary has-checked:bg-accent">

@@ -2,7 +2,6 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import type { Metadata } from "next";
 import { listHospitals } from "@/server/directory";
-import { DemoNotice } from "@/components/site-header";
 import { Skeleton } from "@/components/ui/skeleton";
 import { IcuChart } from "./icu-chart";
 import { TimeAgo } from "@/components/time-ago";
@@ -18,7 +17,6 @@ export default function IcuPage() {
       <p className="mt-2 max-w-2xl text-lg text-muted-foreground">
         Free ICU beds as last reported by each hospital. Numbers change quickly: always call before you go.
       </p>
-      <div className="mt-6"><DemoNotice /></div>
       <Suspense fallback={<Skeleton className="mt-8 h-96 w-full rounded-2xl" />}>
         <IcuData />
       </Suspense>

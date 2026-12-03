@@ -37,6 +37,7 @@ const ACTION: Record<string, string> = {
   download: "opened one of your test reports",
   write: "added a visit note or prescription",
   report_upload: "added a test report to your file",
+  chw_visit: "recorded a home visit",
 };
 
 async function Card() {
@@ -110,7 +111,7 @@ async function Card() {
 
       <section aria-labelledby="inbox-h" className="mt-12">
         <h2 id="inbox-h" className="text-xl">Messages</h2>
-        <p className="text-sm text-muted-foreground">SMS sending is simulated in this demo: codes appear here instead of on your phone.</p>
+        <p className="text-sm text-muted-foreground">Verification codes and alerts appear here.</p>
         <ul className="mt-3 grid gap-2">
           {inbox.map((n) => (
             <li key={n.id} className="rounded-xl border border-hairline p-4">

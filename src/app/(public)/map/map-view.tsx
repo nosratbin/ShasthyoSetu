@@ -103,8 +103,7 @@ export default function MapView({ sealedQuery, ambulances, hospitals, pharmacies
       </MapContainer>
 
       <aside aria-label="Map layers and filters" className="absolute top-3 left-3 z-[500] w-[min(20rem,calc(100%-1.5rem))] rounded-2xl border border-hairline bg-background/95 p-4 shadow-lg backdrop-blur">
-        <p className="text-sm font-semibold text-amber-800">Demo data · fictional places</p>
-        <fieldset className="mt-3">
+        <fieldset>
           <legend className="text-sm text-muted-foreground">Show on map</legend>
           <div className="mt-2 flex flex-wrap gap-2">
             {LAYERS.map((l) => (

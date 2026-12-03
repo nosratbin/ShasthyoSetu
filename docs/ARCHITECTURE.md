@@ -20,9 +20,9 @@ Status legend: ✅ done · 🟡 in progress · ⬜ pending · 🧪 mock/demo (cl
 | Maps | **Leaflet + OpenStreetMap** tiles | Free, no key; Google Maps can be swapped later. Directions open the device's maps app. |
 | QR | `qrcode` (generate), `@zxing/browser` (web scan), `mobile_scanner` (Flutter) | |
 | Payments | **Mock gateway** (default) + **Polar sandbox** when a Polar token is present | bKash / Nagad / BanglaQR / card / cash appear as methods; all are simulated and labelled 🧪 until real merchant credentials exist. Polar is a card checkout prototype only; it cannot settle BDT mobile-money. |
-| Notifications | `notifications` table + in-app inbox now; **Firebase Cloud Messaging** in the Flutter phase | FCM needs a Firebase project (your decision, later). |
+| Notifications | `notifications` table + in-app inbox now; **Web Push** (service worker + VAPID keys, no Firebase) in Phase 10; FCM only if the Flutter app is built | |
 | Voice | Browser Web Speech API (STT/TTS, `bn-BD` / `en-US`) on web; `speech_to_text` + `flutter_tts` on mobile | No extra service. Bangla STT quality depends on the device. |
-| Mobile (patient) | **Flutter** app consuming the same REST API | Built after the web API is stable (Phase 10). Flutter is not installed on this machine yet. |
+| Mobile (patient) | **Flutter** app consuming the same REST API | **Deferred** (Phase 12, not built for now). Flutter is not installed on this machine. |
 | Tests | **Vitest** (unit: ranking, consent expiry, AI guard, validation) + API smoke script against a running server | |
 | Validation | **Zod** at every API boundary, shared by forms | |
 | UI | shadcn/ui (Base UI preset) + beUI and ObsidianUI registries, Tailwind CSS v4; colours and fonts from `docs/DESIGN.md`, everything else from `docs/APPLE_DESIGN.md` | See §8. |
@@ -198,7 +198,7 @@ All ids are `uuid` (`gen_random_uuid()`), all tables have `created_at timestampt
 | `blood_requests` / `blood_request_responses` | requester (patient or hospital org), blood_group, units, urgency, needed_by, status; donor_id, response | |
 | `donation_drives` | organizer org, title, date, location | (community blood drives) |
 | `ambulances` | org_id, reg_no unique, driver_name, driver_phone, kind(`basic`,`icu`), status(`available,dispatched,offline`), lat, lng, location_updated_at, is_demo | idx(status) |
-| `ambulance_requests` | patient_id nullable, caller_phone, pickup_lat/lng, ambulance_id, destination_org_id, status enum(`requested,assigned,en_route,arrived,to_hospital,completed,cancelled`), share_emergency_info bool | idx(status) |
+| `ambulance_requests` | patient_id nullable, caller_phone, pickup_lat/lng, need_icu, ambulance_id, start_lat/lng, destination_org_id, status enum(`assigned,en_route,arrived,to_hospital,completed,cancelled`), assigned_at … cancelled_at, is_demo. A row exists only once an ambulance is assigned. `share_emergency_info` deferred to the crew view | idx(status), idx(patient_id, assigned_at), unique active per ambulance and per patient |
 | `referrals` | patient_id, from_org_id, to_org_id, from_doctor_id, reason, urgency, status(`sent,accepted,rejected,completed`), grant_id (records travel with consent) | |
 | `subsidy_programs` / `subsidy_enrollments` | org_id, kind(`gov_voucher,csr_slot,ngo_free,charity_low_cost`), slots_total, slots_used, eligibility; patient_id, status | check(slots_used <= slots_total) |
 | `ngo_resources` | org_id, kind(`supply,volunteer,service`), description, qty, updated_at | |
@@ -234,7 +234,7 @@ Analytics are SQL views over `appointments`, `referrals`, `health_logs` that **g
 │  ├─ lib/                      auth guard, zod schemas, geo, health-id, storage, realtime
 │  └─ components/ ui/  map/  card/  charts/
 ├─ tests/                       vitest unit tests + api smoke script
-├─ mobile/                      Flutter patient app (Phase 10)
+├─ mobile/                      Flutter patient app (Phase 12, deferred)
 └─ docs/                        DESIGN.md, APPLE_DESIGN.md, ARCHITECTURE.md, API.md, TESTING.md, DEPLOY.md, USER_MANUAL.md, REPORT.md
 ```
 
@@ -274,8 +274,9 @@ Each phase ends with: unit tests passing, `npm run build` passing, a smoke run a
 | **7 Medicine & blood networks** | Pharmacy inventory, medicine search by distance + reserve, blood inventory, donor consent, emergency blood requests, hospital urgent posts, donation drives | consent-gated contact test |
 | **8 Collaboration** | Referrals with record grant, load-balancing suggestions, subsidy programs & eligibility by card scan, NGO resources, anonymized analytics | k-anonymity test |
 | **9 Feedback, admin, AI assistant** | Ratings feed ranking, complaints workflow, admin verification/users/permissions, chat + voice assistant (bn/en) with tool actions (find doctor, hospital, ambulance) | emergency-routing tests |
-| **10 Flutter patient app** | Card + QR, approvals, bookings, tracker with FCM reminders, finder, SOS, assistant | `flutter test`, APK on test phone |
+| **10 Notifications, PWA & ambulance crew** | Web Push (service worker + VAPID) for dose, appointment and consent reminders that arrive with the page closed; installable PWA; ambulance crew view (crew accounts linked to ambulances, see assigned trips, update status; patient's emergency info only if they opt in, every read logged); trips advance server-side instead of only while the patient's page is open | reminder-schedule tests; crew-access test (own trips only, reads logged) |
 | **11 Documentation** | API.md (OpenAPI), TESTING.md, DEPLOY.md, USER_MANUAL.md, REPORT.md, SRS + use-case diagram | — |
+| **12 Flutter patient app (deferred)** | Not built for now. If revived: card + QR, approvals, bookings, tracker with FCM reminders, finder, SOS, assistant | `flutter test`, APK on test phone |
 
 ---
 
@@ -289,10 +290,11 @@ Each phase ends with: unit tests passing, `npm run build` passing, a smoke run a
 | Phase 2 Health Card & consent | ✅ |
 | Phase 3 Booking & payment | ✅ |
 | Phase 4 Records & AI summarizer | ✅ (AI summaries for sample reports only until a paid Gemini key) |
-| Phase 5 Tracking | ⬜ |
-| Phase 6 Ambulance | ⬜ |
+| Phase 5 Tracking | ✅ (reminders are in-app/browser only until Phase 10 push) |
+| Phase 6 Ambulance | ✅ (simulated trips; patients only; crew view in Phase 10) |
 | Phase 7 Medicine & blood | ⬜ |
 | Phase 8 Collaboration | ⬜ |
 | Phase 9 Feedback, admin, assistant | ⬜ |
-| Phase 10 Flutter app | ⬜ |
+| Phase 10 Notifications, PWA & crew | ⬜ |
 | Phase 11 Docs | ⬜ |
+| Phase 12 Flutter app | deferred |

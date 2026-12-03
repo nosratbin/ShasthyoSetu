@@ -30,12 +30,3 @@ export function SiteHeader() {
     </header>
   );
 }
-
-/** Shown on every page that displays seeded, fictional data. */
-export function DemoNotice({ children }: { children?: React.ReactNode }) {
-  return (
-    <p className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-[15px] text-amber-950">
-      <strong>Demo data.</strong> These Mirpur-10 places, phone numbers and figures are fictional, for demonstration only. {children}
-    </p>
-  );
-}

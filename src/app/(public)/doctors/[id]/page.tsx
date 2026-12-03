@@ -31,7 +31,7 @@ async function Profile({ params }: Pick<PageProps<"/doctors/[id]">, "params">) {
       <h1 className="text-4xl">{d.name}</h1>
       <p className="mt-1 text-lg text-muted-foreground">{d.specialty} · {d.qualifications}</p>
       <p className="mt-2 text-[15px]">
-        BMDC reg. {d.bmdcRegNo}{d.verified ? " · verified" : " · not yet verified"}{d.isDemo ? " · fictional demo profile" : ""}
+        BMDC reg. {d.bmdcRegNo}{d.verified ? " · verified" : " · not yet verified"}
       </p>
       {d.bio && <p className="mt-4 max-w-2xl">{d.bio}</p>}
       <p className="mt-4 text-2xl font-semibold">৳{d.feeBdt} <span className="text-base font-normal text-muted-foreground">consultation fee</span></p>

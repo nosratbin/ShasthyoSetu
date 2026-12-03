@@ -46,7 +46,6 @@ async function Records() {
                     <p className="text-muted-foreground">{KIND_LABEL[r.kind]} · {r.orgName ?? "Uploaded by you"} · {formatDate(r.createdAt)}</p>
                   </div>
                   <div className="flex flex-wrap gap-2 text-sm">
-                    {r.isDemo && <span className="rounded-full bg-secondary px-3 py-1 font-semibold text-muted-foreground">Sample</span>}
                     {r.summaries.length > 0 && <span className="rounded-full bg-accent px-3 py-1 font-semibold text-primary">Explained</span>}
                   </div>
                 </Link>

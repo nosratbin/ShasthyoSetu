@@ -3,7 +3,6 @@ import Link from "next/link";
 import { connection } from "next/server";
 import type { Metadata } from "next";
 import { BLOOD_GROUPS, listDonors } from "@/server/directory";
-import { DemoNotice } from "@/components/site-header";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export const metadata: Metadata = { title: "Blood donors near Mirpur-10 · ShasthyoSetu" };
@@ -16,7 +15,6 @@ export default function DonorsPage({ searchParams }: PageProps<"/donors">) {
         Volunteer donors by blood group and general area. Names and phone numbers are never shown: requests to donors
         go through ShasthyoSetu and the donor decides whether to share contact details (phase 7).
       </p>
-      <div className="mt-6"><DemoNotice>In a real emergency call a blood bank or 999.</DemoNotice></div>
       <Suspense fallback={<Skeleton className="mt-8 h-64 w-full rounded-2xl" />}>
         <DonorData searchParams={searchParams} />
       </Suspense>

@@ -10,7 +10,7 @@ export const ROLE_LABEL: Record<Role, string> = {
 export const ROLE_SECTIONS: Record<Role, { title: string; phase: number; href?: string }[]> = {
   patient: [
     { title: "Health Card & QR", phase: 2, href: "/card" }, { title: "Find hospitals", phase: 1, href: "/map" }, { title: "Book a doctor", phase: 3, href: "/doctors" }, { title: "My bookings", phase: 3, href: "/bookings" },
-    { title: "My records & reports", phase: 4, href: "/records" }, { title: "Pills & mood tracker", phase: 5 }, { title: "Emergency ambulance", phase: 6 },
+    { title: "My records & reports", phase: 4, href: "/records" }, { title: "Pills & mood tracker", phase: 5, href: "/tracker" }, { title: "Pregnancy & child vaccines", phase: 5, href: "/tracker/family" }, { title: "Emergency ambulance", phase: 6, href: "/sos" },
     { title: "Medicine & blood", phase: 7 }, { title: "AI assistant", phase: 9 },
   ],
   doctor: [
@@ -22,8 +22,9 @@ export const ROLE_SECTIONS: Record<Role, { title: string; phase: number; href?: 
   pharmacy: [{ title: "Inventory", phase: 7 }, { title: "Reservations", phase: 7 }],
   blood_bank: [{ title: "Blood inventory", phase: 7 }, { title: "Emergency requests", phase: 7 }],
   donor: [{ title: "Availability & consent", phase: 7 }],
-  ambulance: [{ title: "Requests & status", phase: 6 }],
+  // Crew view: Phase 10 (needs a user link on ambulances).
+  ambulance: [{ title: "Crew requests & status", phase: 10 }],
   ngo_admin: [{ title: "Free & low-cost services", phase: 8 }, { title: "Resources & volunteers", phase: 8 }],
-  chw: [{ title: "Home visits", phase: 5 }],
+  chw: [{ title: "Home visits", phase: 5, href: "/chw" }],
   admin: [{ title: "Users & verification", phase: 9 }, { title: "Analytics", phase: 8 }],
 };

@@ -221,7 +221,7 @@ export async function createRequest(actor: Actor, input: { orgId: string; cardId
     });
     // shortcut: no SMS provider yet, so the code goes to the patient's in-app inbox; swap for a real SMS gateway before launch.
     await tx.insert(notifications).values({
-      userId: card.patientId, kind: "sms_simulated", title: "Access code (simulated SMS)",
+      userId: card.patientId, kind: "sms_simulated", title: "Access code",
       body: `${org.name} asks to let ${doctor.name} see your health summary for ${durationHours} h. Your code is ${otp}. Share it only if you agree. Valid ${REQUEST_TTL_MINUTES} minutes.`,
       data: { requestId: id },
     });

@@ -3,7 +3,6 @@ import Link from "next/link";
 import { connection } from "next/server";
 import type { Metadata } from "next";
 import { listDoctors, listSpecialties } from "@/server/booking";
-import { DemoNotice } from "@/components/site-header";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export const metadata: Metadata = { title: "Find a doctor · ShasthyoSetu" };
@@ -15,7 +14,6 @@ export default function DoctorsPage({ searchParams }: PageProps<"/doctors">) {
     <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-10 sm:px-6">
       <h1 className="text-4xl">Find a doctor</h1>
       <p className="mt-2 max-w-2xl text-lg text-muted-foreground">Book a serial for a doctor&apos;s chamber near Mirpur-10 and pay the fee online or at the counter.</p>
-      <div className="mt-6"><DemoNotice>Payments are simulated: no real money moves.</DemoNotice></div>
       <Suspense fallback={<Skeleton className="mt-8 h-96 w-full rounded-2xl" />}>
         <List searchParams={searchParams} />
       </Suspense>

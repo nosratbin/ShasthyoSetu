@@ -90,7 +90,7 @@ export async function summarizeReport(patientId: string, reportId: string, lang:
   const { report } = await ownReport(patientId, reportId);
   if (!geminiConfigured()) throw new HttpError(503, "AI summaries are not set up on this server");
   if (!mayExplain(report)) {
-    throw new HttpError(403, "AI summaries are only available for sample reports for now. Your own files are never sent to an AI service.");
+    throw new HttpError(403, "AI explanations are not available for this file yet. Your files are never sent to an AI service.");
   }
   const recent = (await db.select().from(reportSummaries)
     .where(and(eq(reportSummaries.reportId, reportId), eq(reportSummaries.lang, lang))))[0];

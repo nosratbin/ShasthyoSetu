@@ -322,3 +322,118 @@ export const reportSummaries = pgTable("report_summaries", {
   model: text("model").notNull(),
   createdAt: createdAt(),
 }, (t) => [uniqueIndex("report_summaries_report_lang_uq").on(t.reportId, t.lang)]);
+
+// ── Phase 5: tracking & chronic/maternal care ──
+
+export const medicationSchedules = pgTable("medication_schedules", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  patientId: text("patient_id").notNull().references(() => patients.userId, { onDelete: "cascade" }),
+  name: text("name").notNull(), // free text until the Phase 7 medicines catalogue
+  dose: text("dose").notNull(),
+  times: text("times").array().notNull(), // "HH:MM" Dhaka time
+  startDate: date("start_date").notNull(),
+  endDate: date("end_date"), // inclusive last day, if planned
+  stoppedAt: timestamp("stopped_at", { withTimezone: true }), // patient stopped it: no dose after this instant is owed (history is kept)
+  isDemo: boolean("is_demo").notNull().default(false),
+  createdAt: createdAt(),
+}, (t) => [index("medication_schedules_patient_idx").on(t.patientId)]);
+
+export const doseLogs = pgTable("dose_logs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  scheduleId: uuid("schedule_id").notNull().references(() => medicationSchedules.id, { onDelete: "cascade" }),
+  scheduledAt: timestamp("scheduled_at", { withTimezone: true }).notNull(),
+  status: text("status").notNull(), // taken | skipped (missed = no row after the grace window)
+  loggedAt: timestamp("logged_at", { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("dose_logs_schedule_time_uq").on(t.scheduleId, t.scheduledAt),
+  check("dose_logs_status_ck", sql`${t.status} in ('taken', 'skipped')`),
+]);
+
+export const healthLogs = pgTable("health_logs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  patientId: text("patient_id").notNull().references(() => patients.userId, { onDelete: "cascade" }),
+  kind: text("kind").notNull(), // mood | symptom | bp | glucose | weight
+  value: jsonb("value").notNull(), // shape checked per kind by HealthValue (tracker-rules.ts)
+  loggedAt: timestamp("logged_at", { withTimezone: true }).defaultNow().notNull(),
+  recordedBy: text("recorded_by").notNull(), // the patient, or a CHW during a visit
+  isDemo: boolean("is_demo").notNull().default(false),
+}, (t) => [
+  index("health_logs_patient_kind_idx").on(t.patientId, t.kind, t.loggedAt.desc()),
+  check("health_logs_kind_ck", sql`${t.kind} in ('mood', 'symptom', 'bp', 'glucose', 'weight')`),
+]);
+
+export const pregnancies = pgTable("pregnancies", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  patientId: text("patient_id").notNull().references(() => patients.userId, { onDelete: "cascade" }),
+  lmp: date("lmp").notNull(), // first day of the last menstrual period
+  status: text("status").notNull().default("active"), // active | ended
+  endedAt: timestamp("ended_at", { withTimezone: true }),
+  isDemo: boolean("is_demo").notNull().default(false),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex("pregnancies_one_active_uq").on(t.patientId).where(sql`${t.status} = 'active'`),
+  check("pregnancies_status_ck", sql`${t.status} in ('active', 'ended')`),
+]);
+
+export const children = pgTable("children", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  parentId: text("parent_id").notNull().references(() => patients.userId, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  dob: date("dob").notNull(),
+  isDemo: boolean("is_demo").notNull().default(false),
+  createdAt: createdAt(),
+}, (t) => [index("children_parent_idx").on(t.parentId)]);
+
+export const vaccinations = pgTable("vaccinations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  childId: uuid("child_id").notNull().references(() => children.id, { onDelete: "cascade" }),
+  code: text("code").notNull(), // EPI code from tracker-rules.ts
+  givenOn: date("given_on").notNull(),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex("vaccinations_child_code_uq").on(t.childId, t.code)]);
+
+export const chwVisits = pgTable("chw_visits", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  chwUserId: text("chw_user_id").notNull().references(() => profiles.userId, { onDelete: "cascade" }),
+  patientId: text("patient_id").notNull().references(() => patients.userId, { onDelete: "cascade" }),
+  visitedAt: timestamp("visited_at", { withTimezone: true }).defaultNow().notNull(),
+  notes: text("notes").notNull(),
+  referredOrgId: uuid("referred_org_id").references(() => organizations.id, { onDelete: "set null" }),
+}, (t) => [
+  index("chw_visits_chw_idx").on(t.chwUserId, t.visitedAt.desc()),
+  index("chw_visits_patient_idx").on(t.patientId, t.visitedAt.desc()),
+]);
+
+// ── Phase 6: emergency ambulance (simulated demo trips; see src/server/ambulance-rules.ts) ──
+
+export const tripStatusEnum = pgEnum("trip_status", ["assigned", "en_route", "arrived", "to_hospital", "completed", "cancelled"]);
+
+// A row exists only once an ambulance is assigned (no background matcher, so nothing waits in a "requested" state).
+// Signed-in patients only for now; caller_phone is kept for a later phone/anonymous SOS.
+export const ambulanceRequests = pgTable("ambulance_requests", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  patientId: text("patient_id").references(() => patients.userId, { onDelete: "cascade" }),
+  callerPhone: text("caller_phone"),
+  pickupLat: doublePrecision("pickup_lat").notNull(),
+  pickupLng: doublePrecision("pickup_lng").notNull(),
+  needIcu: boolean("need_icu").notNull().default(false),
+  ambulanceId: uuid("ambulance_id").references(() => ambulances.id, { onDelete: "set null" }),
+  // Where the ambulance was when assigned: the simulated trip starts here.
+  startLat: doublePrecision("start_lat").notNull(),
+  startLng: doublePrecision("start_lng").notNull(),
+  destinationOrgId: uuid("destination_org_id").references(() => organizations.id, { onDelete: "set null" }),
+  status: tripStatusEnum("status").notNull().default("assigned"),
+  assignedAt: timestamp("assigned_at", { withTimezone: true }).defaultNow().notNull(),
+  enRouteAt: timestamp("en_route_at", { withTimezone: true }),
+  arrivedAt: timestamp("arrived_at", { withTimezone: true }),
+  toHospitalAt: timestamp("to_hospital_at", { withTimezone: true }),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+  cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+  isDemo: boolean("is_demo").notNull().default(true), // every ambulance is fictional demo data
+}, (t) => [
+  index("ambulance_requests_status_idx").on(t.status),
+  index("ambulance_requests_patient_idx").on(t.patientId, t.assignedAt.desc()),
+  // Backstops for races: one active trip per ambulance and per patient.
+  uniqueIndex("ambulance_requests_active_ambulance_uq").on(t.ambulanceId).where(sql`${t.status} in ('assigned', 'en_route', 'arrived', 'to_hospital')`),
+  uniqueIndex("ambulance_requests_active_patient_uq").on(t.patientId).where(sql`${t.status} in ('assigned', 'en_route', 'arrived', 'to_hospital')`),
+]);
