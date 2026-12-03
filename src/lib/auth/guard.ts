@@ -1,5 +1,6 @@
 import "server-only";
 import { connection } from "next/server";
+import * as Sentry from "@sentry/nextjs";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { profiles, userRoles } from "@/db/schema";
@@ -44,6 +45,7 @@ export function handle<A extends unknown[]>(fn: (...args: A) => Promise<Response
     } catch (e) {
       if (e instanceof HttpError) return Response.json({ error: e.message }, { status: e.status });
       console.error(e);
+      Sentry.captureException(e); // caught here, so Next's onRequestError never sees it
       return Response.json({ error: "Something went wrong" }, { status: 500 });
     }
   };

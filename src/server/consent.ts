@@ -283,9 +283,19 @@ export async function myPatients(doctorId: string) {
 }
 
 /** The one gate for reading patient data: checks the grant, then writes the access log. */
-export async function readSummary(actor: Actor, grantId: string, ip: string | null) {
+/**
+ * The single gate for every patient-data access through consent: checks the grant for this actor and scope,
+ * then writes the access log. Callers read data only for the returned grant's patient.
+ */
+export async function openGrant(actor: Actor, grantId: string, scope: Scope, action: string, resource: string, ip: string | null) {
   const [g] = await db.select().from(accessGrants).where(eq(accessGrants.id, grantId));
-  if (!g || !isGrantActive(g, actor.id, "summary")) throw new HttpError(403, "No active access to this patient. Ask for consent again.");
+  if (!g || !isGrantActive(g, actor.id, scope)) throw new HttpError(403, "No active access to this patient. Ask for consent again.");
+  await db.insert(accessLogs).values({ patientId: g.patientId, actorUserId: actor.id, grantId: g.id, action, resource, ip });
+  return g;
+}
+
+export async function readSummary(actor: Actor, grantId: string, ip: string | null) {
+  const g = await openGrant(actor, grantId, "summary", "read", "summary", ip);
   const [s] = await db.select({
     name: profiles.fullName, healthId: healthCards.healthId, dob: patients.dob, sex: patients.sex, bloodGroup: patients.bloodGroup,
     allergies: healthCards.allergies, chronicConditions: healthCards.chronicConditions, currentMedicines: healthCards.currentMedicines,
@@ -294,7 +304,6 @@ export async function readSummary(actor: Actor, grantId: string, ip: string | nu
     .innerJoin(patients, eq(patients.userId, healthCards.patientId))
     .innerJoin(profiles, eq(profiles.userId, healthCards.patientId))
     .where(eq(healthCards.patientId, g.patientId));
-  await db.insert(accessLogs).values({ patientId: g.patientId, actorUserId: actor.id, grantId: g.id, action: "read", resource: "summary", ip });
   const { dob, ...rest } = s;
   return { ...rest, age: ageFrom(dob), accessEndsAt: g.endsAt, scopes: g.scopes };
 }

@@ -6,6 +6,9 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getCurrentUser, HttpError } from "@/lib/auth/guard";
 import { clientIp, readSummary } from "@/server/consent";
+import { grantRecords, grantReports } from "@/server/records";
+import { formatDate, KIND_LABEL, RecordList } from "@/components/records-view";
+import { OpenFile, WriteRecord } from "@/components/records-actions";
 import { SiteHeader } from "@/components/site-header";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TimeAgo } from "@/components/time-ago";
@@ -32,8 +35,9 @@ async function Summary({ params }: Pick<PageProps<"/doctor/[grantId]">, "params"
   const { grantId } = await params;
   if (!z.uuid().safeParse(grantId).success) return <Denied />;
   let s;
+  const ip = clientIp(await headers());
   try {
-    s = await readSummary(user, grantId, clientIp(await headers())); // checks consent and writes the access log
+    s = await readSummary(user, grantId, ip); // checks consent and writes the access log
   } catch (e) {
     if (e instanceof HttpError) return <Denied />;
     throw e;
@@ -54,9 +58,49 @@ async function Summary({ params }: Pick<PageProps<"/doctor/[grantId]">, "params"
         <Item label="Long-term conditions" value={list(s.chronicConditions)} />
         <Item label="Current medicines" value={list(s.currentMedicines)} />
       </dl>
-      <p className="mt-8 rounded-xl bg-secondary p-4 text-muted-foreground">Reports and prescriptions arrive in phase 4.</p>
+
+      <section aria-labelledby="rep-h" className="mt-10">
+        <h2 id="rep-h" className="text-2xl">Test reports</h2>
+        {s.scopes.includes("reports") ? <Reports grantId={grantId} reports={await grantReports(user, grantId, ip)} /> : <NotShared what="test reports" />}
+      </section>
+      <section aria-labelledby="rx-h" className="mt-10">
+        <h2 id="rx-h" className="text-2xl">Past visits and prescriptions</h2>
+        <div className="mt-4">
+          {s.scopes.includes("prescriptions")
+            ? <RecordList records={await grantRecords(user, grantId, ip)} empty="No visit notes yet." />
+            : <NotShared what="past prescriptions" />}
+        </div>
+      </section>
+      {user.roles.includes("doctor") && (
+        <section aria-labelledby="new-h" className="mt-10">
+          <h2 id="new-h" className="text-2xl">Write today&apos;s record</h2>
+          <p className="mt-1 text-muted-foreground">Saved to the patient&apos;s records; they can read it in the app.</p>
+          <div className="mt-4"><WriteRecord grantId={grantId} /></div>
+        </section>
+      )}
     </article>
   );
+}
+
+function Reports({ grantId, reports }: { grantId: string; reports: Awaited<ReturnType<typeof grantReports>> }) {
+  if (!reports.length) return <p className="mt-4 text-muted-foreground">No reports uploaded.</p>;
+  return (
+    <ul className="mt-4 grid gap-3">
+      {reports.map((r) => (
+        <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-hairline p-5">
+          <div>
+            <p className="text-lg font-semibold">{r.title}</p>
+            <p className="text-muted-foreground">{KIND_LABEL[r.kind]} · {r.orgName ?? "Uploaded by the patient"} · {formatDate(r.createdAt)}{r.isDemo && " · Sample"}</p>
+          </div>
+          <OpenFile endpoint={`/api/v1/doctor/patients/${grantId}/reports/${r.id}`} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function NotShared({ what }: { what: string }) {
+  return <p className="mt-4 rounded-xl bg-secondary p-4 text-muted-foreground">The patient did not share {what} this time.</p>;
 }
 
 function Item({ label, value }: { label: string; value: string }) {

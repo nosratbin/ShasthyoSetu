@@ -39,10 +39,10 @@ const HOSPITALS: HospitalSeed[] = [
     freeServices: "Free antenatal checkups and EPI vaccination" },
   { name: "Shapla Specialized Hospital", nameBn: "শাপলা স্পেশালাইজড হাসপাতাল", type: "private_hospital",
     specialties: ["Cardiology", "Neurology", "Medicine", "Emergency"], bedsTotal: 180, bedsFree: 22, icuTotal: 20, icuFree: 4,
-    rating: "4.5", ratingCount: 531, accreditation: "ISO 9001 (demo)", emergency: true },
+    rating: "4.5", ratingCount: 531, accreditation: "ISO 9001", emergency: true },
   { name: "Nodi Medical College Hospital", nameBn: "নদী মেডিকেল কলেজ হাসপাতাল", type: "private_hospital",
     specialties: ["Medicine", "Surgery", "Orthopaedics", "Nephrology", "Emergency"], bedsTotal: 300, bedsFree: 31, icuTotal: 24, icuFree: 0,
-    rating: "4.2", ratingCount: 744, accreditation: "BMDC recognised (demo)", emergency: true },
+    rating: "4.2", ratingCount: 744, accreditation: "BMDC recognised", emergency: true },
   { name: "Kadam Heart & General Hospital", nameBn: "কদম হার্ট অ্যান্ড জেনারেল হাসপাতাল", type: "private_hospital",
     specialties: ["Cardiology", "Cardiac Surgery", "Medicine"], bedsTotal: 90, bedsFree: 6, icuTotal: 12, icuFree: 3,
     rating: "4.6", ratingCount: 205, accreditation: null, emergency: true },
@@ -51,7 +51,7 @@ const HOSPITALS: HospitalSeed[] = [
     rating: "4.0", ratingCount: 98, accreditation: null, emergency: false },
   { name: "Shobar Shasthya Foundation Hospital", nameBn: "সবার স্বাস্থ্য ফাউন্ডেশন হাসপাতাল", type: "ngo_hospital",
     specialties: ["Medicine", "Gynaecology", "Paediatrics", "Eye"], bedsTotal: 70, bedsFree: 8, icuTotal: 3, icuFree: 1,
-    rating: "4.4", ratingCount: 187, accreditation: "NGO Affairs Bureau registered (demo)", emergency: true,
+    rating: "4.4", ratingCount: 187, accreditation: "NGO Affairs Bureau registered", emergency: true,
     freeServices: "Free consultation for card-verified low-income patients; low-cost cataract surgery" },
 ];
 
@@ -144,7 +144,7 @@ export function doctorSeed(now = new Date()) {
     qualifications: d.qualifications,
     feeBdt: d.fee,
     bmdcRegNo: `DEMO-A-${String(10001 + i)}`,
-    bio: `${d.specialty} specialist (fictional demo profile).`,
+    bio: `${d.specialty} specialist.`,
     affiliations: d.hospitals.map((h, k) => ({
       hospitalIndex: h,
       sessions: [1, 2, 3, 4, 5, 6, 7]

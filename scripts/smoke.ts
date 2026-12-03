@@ -6,17 +6,40 @@ import { randomUUID } from "node:crypto";
 process.loadEnvFile(".env.local");
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
 const results: [string, string][] = [];
-const ok = (name: string, detail: string) => { results.push([name, `PASS  ${detail}`]); };
+const ok = (name: string, detail: string) => { results.push([name, detail.startsWith("SKIP") ? detail : `PASS  ${detail}`]); };
 const fail = (name: string, e: unknown) => { results.push([name, `FAIL  ${e instanceof Error ? e.message : String(e)}`]); };
 
 async function step(name: string, fn: () => Promise<string>) {
   try { ok(name, await fn()); } catch (e) { fail(name, e); }
 }
 
+async function demoSignIn(email: string) {
+  const r = await fetch(`${BASE}/api/auth/sign-in/email`, {
+    method: "POST", headers: { "Content-Type": "application/json", Origin: BASE }, body: JSON.stringify({ email, password: process.env.DEMO_USER_PASSWORD }),
+  });
+  assert.equal(r.status, 200, `sign-in ${email} ${r.status}`);
+  return r.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+}
+/** API caller for one signed-in user; a FormData body is sent as multipart. */
+const apiAs = (cookie: string) => async (path: string, method = "GET", body?: unknown) => {
+  const form = body instanceof FormData;
+  const r = await fetch(`${BASE}/api/v1${path}`, {
+    method, headers: form ? { cookie } : { cookie, "Content-Type": "application/json" },
+    body: form ? body : body ? JSON.stringify(body) : undefined,
+  });
+  return { status: r.status, body: await r.json().catch(() => ({})) };
+};
+const uploadForm = (bytes: Uint8Array, fields: Record<string, string>) => {
+  const f = new FormData();
+  for (const [k, v] of Object.entries(fields)) f.append(k, v);
+  f.append("file", new Blob([bytes as BlobPart]), "upload.pdf");
+  return f;
+};
+
 async function main() {
   const { pool } = await import("../src/db/index");
   const { putObject, signedDownloadUrl, deleteObject } = await import("../src/lib/storage");
-  const { listModels } = await import("../src/lib/ai");
+  const { geminiConfigured, geminiPing } = await import("../src/lib/ai");
 
   await step("postgres", async () => {
     const { rows } = await pool.query(
@@ -296,11 +319,107 @@ async function main() {
     return "public directory, past session refused, 1-seat race (201+409), no double booking, fail→retry→paid+receipt, no double pay, cancel→refund, serials not reused, cash, staff-only queue";
   });
 
-  await step("ai-gateway", async () => {
-    const models = await listModels();
-    const enabled = models.filter((m) => m.enabled !== false);
-    if (!enabled.length) throw new Error(`gateway reachable (${models.length} models listed) but none enabled: ${models[0]?.unavailable_reason ?? "unknown"} — buy AI Gateway credits`);
-    return `${enabled.length} models enabled`;
+  // Phase 4: scopes gate reports and prescriptions, every access is logged, hospitals add but cannot browse, uploads are checked.
+  await step("records", async () => {
+    const patient = apiAs(await demoSignIn("demo-patient@example.com"));
+    const reception = apiAs(await demoSignIn("demo-reception@example.com")); // also has the patient role
+    const doctor = apiAs(await demoSignIn("demo-doctor@example.com"));
+    const card = (await patient("/card")).body;
+    const { orgs } = (await reception("/checkin/orgs")).body;
+    const orgId = orgs[0].id;
+    const { doctors } = (await reception(`/checkin/doctors?orgId=${orgId}`)).body;
+    const me = (await doctor("/me")).body;
+    const doctorId = (doctors.find((d: { id: string }) => d.id === me.id) ?? doctors[0]).id;
+    const grant = async (scopes: string[]) => {
+      const look = (await reception("/checkin/lookup", "POST", { orgId, healthId: card.healthId })).body;
+      const r = await reception("/checkin/requests", "POST", { orgId, cardId: look.cardId, doctorId, scopes, durationHours: 1 });
+      assert.equal(r.status, 201, JSON.stringify(r.body));
+      const ok = await patient(`/card/requests/${r.body.requestId}`, "POST", { action: "approve" });
+      assert.equal(ok.status, 200, JSON.stringify(ok.body));
+      return ok.body.grant.id as string;
+    };
+    const logs = async (g: string) => (await pool.query("select count(*)::int n from access_logs where grant_id = $1", [g])).rows[0].n as number;
+    const created: { reports: string[]; records: string[] } = { reports: [], records: [] };
+    const pdf = new TextEncoder().encode("%PDF-1.4\n% smoke test file\n%%EOF\n");
+    try {
+      // Summary-only consent: no reports or past prescriptions, but the doctor can write today's record.
+      const g1 = await grant(["summary"]);
+      assert.equal((await doctor(`/doctor/patients/${g1}/reports`)).status, 403, "reports need the reports scope");
+      assert.equal((await doctor(`/doctor/patients/${g1}/records`)).status, 403, "past records need the prescriptions scope");
+      assert.equal((await doctor(`/doctor/patients/${g1}/records`, "POST", { items: [] })).status, 400, "empty record refused");
+      const rec = await doctor(`/doctor/patients/${g1}/records`, "POST", {
+        notes: "Smoke test visit", items: [{ medicineName: "Paracetamol", dose: "500 mg", frequency: "1+1+1", days: 3 }],
+      });
+      assert.equal(rec.status, 201, JSON.stringify(rec.body));
+      created.records.push(rec.body.id);
+      assert.equal((await reception(`/doctor/patients/${g1}/records`, "POST", { notes: "x", items: [] })).status, 403, "non-doctors cannot write");
+      assert.equal((await patient(`/card/grants/${g1}`, "DELETE")).status, 200);
+      assert.equal((await doctor(`/doctor/patients/${g1}/records`, "POST", { notes: "late", items: [] })).status, 403, "revoked grant cannot write");
+
+      // Hospital adds a report by Health ID but cannot list the patient's file.
+      const up = await reception("/checkin/reports", "POST", uploadForm(pdf, { orgId, healthId: card.healthId, title: "Smoke upload", kind: "lab" }));
+      assert.equal(up.status, 201, JSON.stringify(up.body));
+      created.reports.push(up.body.id);
+      assert.equal((await reception(`/records/reports/${up.body.id}`)).status, 404, "staff cannot open the report they added");
+      assert.equal((await patient("/checkin/reports", "POST", uploadForm(pdf, { orgId, healthId: card.healthId, title: "x", kind: "lab" }))).status, 403, "patients cannot upload for others");
+
+      // Patient uploads: wrong first bytes and oversized files are refused.
+      const html = new TextEncoder().encode("<html><script>alert(1)</script></html>");
+      assert.equal((await patient("/records/reports", "POST", uploadForm(html, { title: "fake.pdf", kind: "lab" }))).status, 400, "content sniffing");
+      const big = new Uint8Array(4 * 1024 * 1024 + 1); big.set(pdf);
+      assert.equal((await patient("/records/reports", "POST", uploadForm(big, { title: "big", kind: "lab" }))).status, 400, "size cap");
+      const own = await patient("/records/reports", "POST", uploadForm(pdf, { title: "Smoke own", kind: "other" }));
+      assert.equal(own.status, 201, JSON.stringify(own.body));
+      created.reports.push(own.body.id);
+      const mine = (await patient("/records/reports")).body as { id: string }[];
+      assert.ok(mine.some((r) => r.id === up.body.id) && mine.some((r) => r.id === own.body.id), "patient sees hospital and own uploads");
+      const detail = await patient(`/records/reports/${own.body.id}`);
+      assert.ok(detail.status === 200 && detail.body.url && !("fileKey" in detail.body.report), "detail has a link, never the storage key");
+
+      // Real files never go to free-tier Gemini.
+      if (process.env.GEMINI_PAID_TIER !== "true") {
+        const sum = await patient(`/records/reports/${own.body.id}/summary`, "POST", { lang: "en" });
+        assert.equal(sum.status, geminiConfigured() ? 403 : 503, `non-sample report must not be summarized: ${JSON.stringify(sum.body)}`);
+      }
+
+      // Full consent: list and download, each logged.
+      const g2 = await grant(["summary", "reports", "prescriptions"]);
+      const before = await logs(g2);
+      const list = await doctor(`/doctor/patients/${g2}/reports`);
+      assert.equal(list.status, 200, JSON.stringify(list.body));
+      assert.ok(list.body.some((r: { id: string }) => r.id === up.body.id) && !("fileKey" in list.body[0]), "doctor list, no storage key");
+      const dl = await doctor(`/doctor/patients/${g2}/reports/${up.body.id}`);
+      assert.equal(dl.status, 200);
+      assert.equal(new TextDecoder().decode((await (await fetch(dl.body.url)).arrayBuffer()).slice(0, 5)), "%PDF-", "signed link serves the file");
+      const recs = await doctor(`/doctor/patients/${g2}/records`);
+      assert.ok(recs.body.some((r: { id: string; prescription: { items: unknown[] } | null }) => r.id === rec.body.id && r.prescription?.items.length === 1), "past record with prescription");
+      assert.equal(await logs(g2), before + 3, "list, download and records read are each logged");
+      assert.equal((await reception(`/doctor/patients/${g2}/reports`)).status, 403, "only the named doctor");
+      assert.equal((await patient(`/card/grants/${g2}`, "DELETE")).status, 200);
+      assert.equal((await doctor(`/doctor/patients/${g2}/reports/${up.body.id}`)).status, 403, "revoked grant cannot download");
+    } finally {
+      if (created.records.length) await pool.query("delete from medical_records where id = any($1)", [created.records]);
+      if (created.reports.length) {
+        const { rows } = await pool.query("delete from diagnostic_reports where id = any($1) returning file_key", [created.reports]);
+        await Promise.all(rows.map((r) => deleteObject(r.file_key)));
+      }
+    }
+    return "summary scope 403 on reports/records, write record + prescription, revoke stops writes, hospital upload without listing, sniff + size cap, no storage key sent, free tier refuses real files, logged list/download/read, signed link";
+  });
+
+  // Gemini: model reachable, and the fictional sample report gets a summary with code-decided flags.
+  await step("gemini", async () => {
+    if (!geminiConfigured()) return "SKIP  no GEMINI_API_KEY";
+    const model = await geminiPing();
+    const patient = apiAs(await demoSignIn("demo-patient@example.com"));
+    const sample = ((await patient("/records/reports")).body as { id: string; isDemo: boolean }[]).find((r) => r.isDemo);
+    assert.ok(sample, "sample report missing; run npm run db:demo-users");
+    const sum = await patient(`/records/reports/${sample.id}/summary`, "POST", { lang: "en" });
+    assert.equal(sum.status, 200, JSON.stringify(sum.body));
+    assert.match(sum.body.summaryMd, /This is not a diagnosis/);
+    const hb = sum.body.flaggedValues.find((v: { name: string }) => /haemoglobin|hemoglobin/i.test(v.name));
+    assert.equal(hb?.flag, "low", "Hb 10.4 against 12.0-15.5 is marked low by code");
+    return `${model}: sample report summarized, ${sum.body.flaggedValues.length} values flagged in code`;
   });
 
   await pool.end();

@@ -264,3 +264,61 @@ export const payments = pgTable("payments", {
   // At most one live (pending or paid) payment per appointment; a failed one can be retried.
   uniqueIndex("payments_one_live_uq").on(t.appointmentId).where(sql`${t.status} in ('pending', 'paid')`),
 ]);
+
+// ── Phase 4: records, prescriptions, reports, AI summaries ──
+
+export const medicalRecords = pgTable("medical_records", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  patientId: text("patient_id").notNull().references(() => patients.userId, { onDelete: "cascade" }),
+  doctorId: text("doctor_id").notNull().references(() => doctors.userId, { onDelete: "cascade" }),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  grantId: uuid("grant_id").references(() => accessGrants.id, { onDelete: "set null" }), // consent it was written under
+  visitAt: timestamp("visit_at", { withTimezone: true }).defaultNow().notNull(),
+  notes: text("notes"),
+  diagnosisText: text("diagnosis_text"), // written by the doctor, never by AI
+  createdAt: createdAt(),
+}, (t) => [index("medical_records_patient_idx").on(t.patientId, t.visitAt.desc())]);
+
+export const prescriptions = pgTable("prescriptions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  recordId: uuid("record_id").notNull().references(() => medicalRecords.id, { onDelete: "cascade" }),
+  advice: text("advice"),
+  createdAt: createdAt(),
+});
+
+export const prescriptionItems = pgTable("prescription_items", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  prescriptionId: uuid("prescription_id").notNull().references(() => prescriptions.id, { onDelete: "cascade" }),
+  medicineName: text("medicine_name").notNull(), // free text until the Phase 7 medicines catalogue
+  dose: text("dose").notNull(),
+  frequency: text("frequency").notNull(),
+  days: integer("days").notNull(),
+}, (t) => [check("prescription_items_days_ck", sql`${t.days} between 1 and 365`)]);
+
+export const diagnosticReports = pgTable("diagnostic_reports", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  patientId: text("patient_id").notNull().references(() => patients.userId, { onDelete: "cascade" }),
+  orgId: uuid("org_id").references(() => organizations.id, { onDelete: "set null" }), // null = uploaded by the patient
+  uploadedBy: text("uploaded_by").notNull(),
+  title: text("title").notNull(),
+  kind: text("kind").notNull(), // lab | imaging | prescription_scan | other
+  fileKey: text("file_key").notNull().unique(), // never sent to browsers
+  mime: text("mime").notNull(),
+  sizeBytes: integer("size_bytes").notNull(),
+  sha256: text("sha256").notNull(),
+  isDemo: boolean("is_demo").notNull().default(false),
+  createdAt: createdAt(),
+}, (t) => [
+  index("diagnostic_reports_patient_idx").on(t.patientId, t.createdAt.desc()),
+  check("diagnostic_reports_size_ck", sql`${t.sizeBytes} between 1 and 10485760`),
+]);
+
+export const reportSummaries = pgTable("report_summaries", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  reportId: uuid("report_id").notNull().references(() => diagnosticReports.id, { onDelete: "cascade" }),
+  lang: text("lang").notNull(), // bn | en
+  summaryMd: text("summary_md").notNull(),
+  flaggedValues: jsonb("flagged_values").$type<{ name: string; value: number; unit: string; low: number | null; high: number | null; flag: "low" | "high" | "normal" | "unknown" }[]>().notNull(),
+  model: text("model").notNull(),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex("report_summaries_report_lang_uq").on(t.reportId, t.lang)]);

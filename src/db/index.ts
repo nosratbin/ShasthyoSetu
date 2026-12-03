@@ -1,3 +1,4 @@
+import "@/lib/env"; // validates server env vars on first use
 import { Pool } from "pg";
 import { attachDatabasePool } from "@vercel/functions";
 import { drizzle } from "drizzle-orm/node-postgres";

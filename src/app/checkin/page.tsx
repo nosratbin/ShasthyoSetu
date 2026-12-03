@@ -35,5 +35,5 @@ async function Load() {
   if (!orgs.length) {
     return <p className="mt-8 rounded-2xl border border-hairline p-6 text-lg">Check-in is for hospital staff. Ask your hospital administrator to add you.</p>;
   }
-  return <CheckIn orgs={orgs} />;
+  return <CheckIn orgs={orgs} canUpload={user.roles.some((r) => r === "hospital_staff" || r === "hospital_admin")} />;
 }

@@ -10,15 +10,15 @@ export const ROLE_LABEL: Record<Role, string> = {
 export const ROLE_SECTIONS: Record<Role, { title: string; phase: number; href?: string }[]> = {
   patient: [
     { title: "Health Card & QR", phase: 2, href: "/card" }, { title: "Find hospitals", phase: 1, href: "/map" }, { title: "Book a doctor", phase: 3, href: "/doctors" }, { title: "My bookings", phase: 3, href: "/bookings" },
-    { title: "My reports", phase: 4 }, { title: "Pills & mood tracker", phase: 5 }, { title: "Emergency ambulance", phase: 6 },
+    { title: "My records & reports", phase: 4, href: "/records" }, { title: "Pills & mood tracker", phase: 5 }, { title: "Emergency ambulance", phase: 6 },
     { title: "Medicine & blood", phase: 7 }, { title: "AI assistant", phase: 9 },
   ],
   doctor: [
     { title: "My patients (with consent)", phase: 2, href: "/doctor" }, { title: "Check in a patient", phase: 2, href: "/checkin" },
-    { title: "Sessions & bookings", phase: 3, href: "/doctor#sessions" }, { title: "Reports & prescriptions", phase: 4 }, { title: "Referrals", phase: 8 },
+    { title: "Sessions & bookings", phase: 3, href: "/doctor#sessions" }, { title: "Reports & prescriptions", phase: 4, href: "/doctor" }, { title: "Referrals", phase: 8 },
   ],
-  hospital_staff: [{ title: "Scan Health Card", phase: 2, href: "/checkin" }, { title: "Today's queue", phase: 3, href: "/checkin#queue" }],
-  hospital_admin: [{ title: "Beds & ICU", phase: 1, href: "#capacity" }, { title: "Patient check-in", phase: 2, href: "/checkin" }, { title: "Doctors at our hospital", phase: 3, href: "/doctors" }, { title: "Upload reports", phase: 4 }, { title: "Referrals", phase: 8 }],
+  hospital_staff: [{ title: "Scan Health Card", phase: 2, href: "/checkin" }, { title: "Today's queue", phase: 3, href: "/checkin#queue" }, { title: "Upload reports", phase: 4, href: "/checkin#upload-h" }],
+  hospital_admin: [{ title: "Beds & ICU", phase: 1, href: "#capacity" }, { title: "Patient check-in", phase: 2, href: "/checkin" }, { title: "Doctors at our hospital", phase: 3, href: "/doctors" }, { title: "Upload reports", phase: 4, href: "/checkin#upload-h" }, { title: "Referrals", phase: 8 }],
   pharmacy: [{ title: "Inventory", phase: 7 }, { title: "Reservations", phase: 7 }],
   blood_bank: [{ title: "Blood inventory", phase: 7 }, { title: "Emergency requests", phase: 7 }],
   donor: [{ title: "Availability & consent", phase: 7 }],

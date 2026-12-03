@@ -9,7 +9,7 @@
     "lint": "eslint",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "db:seed": "tsx src/db/seed/index.ts",
+    "db:seed": "tsx --conditions=react-server src/db/seed/index.ts",
     "test": "vitest run",
     "smoke": "tsx --conditions=react-server scripts/smoke.ts",
     "db:demo-users": "tsx --conditions=react-server scripts/demo-users.ts"
@@ -27,6 +27,7 @@
     "@neon/realtime": "^0.2.2",
     "@neon/realtime-drizzle": "^0.2.0",
     "@neon/realtime-react": "^0.2.0",
+    "@sentry/nextjs": "^11.23.0",
     "@t3-oss/env-nextjs": "^0.13.11",
     "@tanstack/react-form": "^1.33.6",
     "@tanstack/react-query": "^5.108.4",

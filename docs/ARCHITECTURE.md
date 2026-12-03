@@ -16,7 +16,7 @@ Status legend: ✅ done · 🟡 in progress · ⬜ pending · 🧪 mock/demo (cl
 | Role-based access | Own `user_roles` table + a `requireRole()` guard on every API route and dashboard layout | Auth provider says *who*; our DB says *what they may do*. |
 | File storage | **Neon Object Storage** (reports, prescriptions) | Private bucket, short-lived signed URLs, size/MIME checks on upload. |
 | Realtime | **Neon Realtime** (ambulance status, access-approval prompts) | Patient sees "Doctor X requests access" without polling. Falls back to 5 s polling. |
-| AI | **Neon AI Gateway** → LLM (summarizer + assistant) | One key, server-side only. Safety layer in our code (see §7). |
+| AI | **Google Gemini API** (`gemini-3.5-flash-lite` by default, `GEMINI_MODEL` to change) for the summarizer and assistant | One key, server-side only. Free tier: only fictional sample reports are sent (Google may read free-tier data); real patients' files need a paid key (`GEMINI_PAID_TIER=true`). Safety layer in our code (see §7). Neon AI Gateway was the first plan; dropped because it needs paid credits. |
 | Maps | **Leaflet + OpenStreetMap** tiles | Free, no key; Google Maps can be swapped later. Directions open the device's maps app. |
 | QR | `qrcode` (generate), `@zxing/browser` (web scan), `mobile_scanner` (Flutter) | |
 | Payments | **Mock gateway** (default) + **Polar sandbox** when a Polar token is present | bKash / Nagad / BanglaQR / card / cash appear as methods; all are simulated and labelled 🧪 until real merchant credentials exist. Polar is a card checkout prototype only; it cannot settle BDT mobile-money. |
@@ -47,12 +47,12 @@ flowchart LR
     API["REST /api/v1/*<br/>Zod + requireRole()"]
     SVC[Domain services<br/>consent · booking · ranking · referral · ambulance-match · ai-guard]
   end
+  GEM[Google Gemini API]
   subgraph Neon
     PG[(Postgres)]
     AUTH[Neon Auth]
     OBJ[(Object storage)]
     RT[Realtime]
-    AIG[AI Gateway]
   end
   PAY[Mock pay / Polar sandbox]
   OSM[OpenStreetMap tiles]
@@ -65,7 +65,7 @@ flowchart LR
   API --> AUTH
   SVC --> OBJ
   SVC --> RT --> W & M
-  SVC --> AIG
+  SVC --> GEM
   SVC --> PAY
   W & M --> OSM
   SVC -.-> FCM
@@ -245,7 +245,7 @@ Analytics are SQL views over `appointments`, `referrals`, `health_logs` that **g
 - **No fake live data.** Every demo row has `is_demo`/`source='demo'`; the UI shows a "Demo data" badge and "updated X ago". Bed/ICU numbers say "reported by hospital at …", never "live".
 - **Demo organisations are fictional.** Mirpur-10 demo hospitals, pharmacies and donors use invented names at plausible coordinates, so we never publish made-up bed counts or phone numbers under a real hospital's name.
 - **Emergency numbers are real and shown everywhere help is needed:** 999 (national emergency) and 16263 (Shasthyo Batayon health helpline).
-- **AI guard (summarizer + assistant):** system prompt forbids diagnosis and prescribing; a pre-check routes emergency phrases (chest pain, can't breathe, unconscious, heavy bleeding, stroke signs, suicidal thoughts — Bangla + English) straight to an emergency card with 999 / ambulance button before any model call; every answer ends with "consult a doctor"; patient health context is sent only if the patient toggled consent for that conversation.
+- **AI guard (summarizer + assistant):** system prompt forbids diagnosis and prescribing; the model only extracts values and the lab's printed range, and code (not the model) marks values above/below range; output is schema-checked and any summary with diagnosis or dosing words (English + Bangla) is replaced by a safe fallback; a pre-check routes emergency phrases (chest pain, can't breathe, unconscious, heavy bleeding, stroke signs, suicidal thoughts — Bangla + English) straight to an emergency card with 999 / ambulance button before any model call; every answer ends with "consult a doctor"; patient health context is sent only if the patient toggled consent for that conversation.
 - **Privacy:** NID stored only as salted hash; donor contact shown only when `contact_consent` and only to the requester of an active blood request; file downloads via signed URLs that expire in 5 minutes; every patient-record read is logged.
 
 ---
@@ -288,7 +288,7 @@ Each phase ends with: unit tests passing, `npm run build` passing, a smoke run a
 | Phase 1 Demo map & directories | ✅ |
 | Phase 2 Health Card & consent | ✅ |
 | Phase 3 Booking & payment | ✅ |
-| Phase 4 Records & AI summarizer | ⬜ |
+| Phase 4 Records & AI summarizer | ✅ (AI summaries for sample reports only until a paid Gemini key) |
 | Phase 5 Tracking | ⬜ |
 | Phase 6 Ambulance | ⬜ |
 | Phase 7 Medicine & blood | ⬜ |

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { IScannerControls } from "@zxing/browser";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ReportUpload } from "@/components/records-actions";
 
 type Org = { id: string; name: string };
 type Patient = { cardId: string; healthId: string; name: string; age: number | null };
@@ -22,7 +23,7 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
 
 const DURATIONS = [{ h: 4, label: "4 hours" }, { h: 24, label: "1 day" }, { h: 72, label: "3 days" }, { h: 168, label: "7 days" }];
 
-export function CheckIn({ orgs }: { orgs: Org[] }) {
+export function CheckIn({ orgs, canUpload }: { orgs: Org[]; canUpload: boolean }) {
   const [orgId, setOrgId] = useState(orgs[0].id);
   const [step, setStep] = useState<Step>({ kind: "find" });
   const [error, setError] = useState("");
@@ -59,6 +60,18 @@ export function CheckIn({ orgs }: { orgs: Org[] }) {
       )}
       {error && <p role="alert" className="text-destructive">{error}</p>}
       <Queue orgId={orgId} />
+      {canUpload && (
+        <section aria-labelledby="upload-h" className="grid gap-3">
+          <h2 id="upload-h" className="text-2xl">Add a report to a patient&apos;s file</h2>
+          <p className="text-muted-foreground">The patient sees it in their records. You cannot open their file afterwards.</p>
+          <ReportUpload endpoint="/api/v1/checkin/reports">
+            <input type="hidden" name="orgId" value={orgId} />
+            <label className="flex flex-col gap-2 font-semibold sm:col-span-2">Patient&apos;s Health ID
+              <Input name="healthId" required placeholder="SS-…" className="h-11 font-mono text-base font-normal" />
+            </label>
+          </ReportUpload>
+        </section>
+      )}
     </div>
   );
 }
@@ -216,8 +229,8 @@ function RequestAccess({ orgId, patient, onSent, onCancel }: {
       <fieldset>
         <legend className="font-semibold">What the doctor may see</legend>
         <label className="mt-2 flex min-h-11 items-center gap-3"><input type="checkbox" name="scopes" value="summary" defaultChecked className="size-5" /> Health summary</label>
-        <label className="flex min-h-11 items-center gap-3"><input type="checkbox" name="scopes" value="reports" className="size-5" /> Test reports <span className="text-sm text-muted-foreground">(viewable from phase 4)</span></label>
-        <label className="flex min-h-11 items-center gap-3"><input type="checkbox" name="scopes" value="prescriptions" className="size-5" /> Prescriptions <span className="text-sm text-muted-foreground">(viewable from phase 4)</span></label>
+        <label className="flex min-h-11 items-center gap-3"><input type="checkbox" name="scopes" value="reports" className="size-5" /> Test reports</label>
+        <label className="flex min-h-11 items-center gap-3"><input type="checkbox" name="scopes" value="prescriptions" className="size-5" /> Prescriptions</label>
       </fieldset>
       <label className="flex flex-col gap-2 font-semibold">For how long
         <select name="durationHours" defaultValue={24} className="h-11 rounded-lg border border-input bg-background px-3 text-base font-normal">

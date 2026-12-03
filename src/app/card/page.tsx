@@ -32,6 +32,11 @@ const ACTION: Record<string, string> = {
   checkin_lookup: "scanned your card at check-in (name and age only)",
   read: "opened your health summary",
   emergency_view: "opened your emergency page",
+  "read:prescriptions": "opened your visit notes and prescriptions",
+  list: "saw the list of your test reports",
+  download: "opened one of your test reports",
+  write: "added a visit note or prescription",
+  report_upload: "added a test report to your file",
 };
 
 async function Card() {
@@ -122,7 +127,7 @@ async function Card() {
         <ul className="mt-3 divide-y divide-hairline rounded-xl border border-hairline">
           {log.map((l) => (
             <li key={l.id} className="p-4">
-              <span className="font-semibold">{l.actorName ?? "Someone with your emergency QR"}</span> {ACTION[l.action] ?? l.action}
+              <span className="font-semibold">{l.actorName ?? "Someone with your emergency QR"}</span> {ACTION[`${l.action}:${l.resource}`] ?? ACTION[l.action] ?? l.action}
               <span className="block text-sm text-muted-foreground"><When at={l.at} /></span>
             </li>
           ))}
