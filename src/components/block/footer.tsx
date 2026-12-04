@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Phone } from "lucide-react";
 
 const COLUMNS: { title: string; links: [string, string][] }[] = [
-  { title: "Explore", links: [["/map", "Health map"], ["/doctors", "Doctors"], ["/icu", "ICU beds"], ["/pharmacies", "Pharmacies"], ["/donors", "Blood donors"]] },
+  { title: "Explore", links: [["/map", "Health map"], ["/doctors", "Doctors"], ["/icu", "ICU beds"], ["/pharmacies", "Pharmacies"], ["/medicines", "Find a medicine"], ["/blood", "Blood"]] },
   { title: "For patients", links: [["/card", "Health Card"], ["/bookings", "My bookings"], ["/records", "My records"], ["/tracker", "Health tracker"], ["/sos", "Emergency ambulance"]] },
 ];
 

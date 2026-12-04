@@ -12,8 +12,8 @@ export default function DonorsPage({ searchParams }: PageProps<"/donors">) {
     <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-10 sm:px-6">
       <h1 className="text-4xl">Blood donors near Mirpur-10</h1>
       <p className="mt-2 max-w-2xl text-lg text-muted-foreground">
-        Volunteer donors by blood group and general area. Names and phone numbers are never shown: requests to donors
-        go through ShasthyoSetu and the donor decides whether to share contact details (phase 7).
+        Volunteer donors by blood group and general area. Names and phone numbers are never shown here:{" "}
+        <Link href="/blood" className="font-semibold text-primary underline">post a blood request</Link> and donors who say yes share their number with you.
       </p>
       <Suspense fallback={<Skeleton className="mt-8 h-64 w-full rounded-2xl" />}>
         <DonorData searchParams={searchParams} />

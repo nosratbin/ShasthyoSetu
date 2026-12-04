@@ -39,6 +39,26 @@ async function main() {
       });
     }
 
+    // Phase 7: generic medicine list (kept across runs), stock for each demo pharmacy, blood banks, drives.
+    await tx.insert(s.medicines).values(data.MEDICINES.map((m) => ({ genericName: m.genericName, strength: m.strength, form: m.form, category: m.category }))).onConflictDoNothing();
+    const meds = await tx.select({ id: s.medicines.id, genericName: s.medicines.genericName, strength: s.medicines.strength, form: s.medicines.form }).from(s.medicines);
+    const medId = (j: number) => meds.find((m) => m.genericName === data.MEDICINES[j].genericName && m.strength === data.MEDICINES[j].strength && m.form === data.MEDICINES[j].form)!.id;
+    const pharmacyOrgs = await tx.select({ id: s.pharmacies.orgId }).from(s.pharmacies)
+      .innerJoin(s.organizations, eq(s.organizations.id, s.pharmacies.orgId)).where(eq(s.organizations.isDemo, true)).orderBy(s.organizations.name);
+    for (const [i, ph] of pharmacyOrgs.entries()) {
+      const stock = data.pharmacyStock(i);
+      if (stock.length) await tx.insert(s.medicineInventory).values(stock.map((x) => ({ pharmacyId: ph.id, medicineId: medId(x.medicineIndex), onHand: x.onHand, priceBdt: String(x.price) })));
+    }
+    const bankIds: string[] = [];
+    for (const b of data.bloodBanks) {
+      const [org] = await tx.insert(s.organizations).values({
+        name: b.name, nameBn: b.nameBn, type: "blood_bank", address: b.address, phone: b.phone, lat: b.lat, lng: b.lng, verifiedAt: new Date(), isDemo: true,
+      }).returning({ id: s.organizations.id });
+      bankIds.push(org.id);
+      await tx.insert(s.bloodInventory).values(Object.entries(b.units).map(([g, units]) => ({ bankId: org.id, bloodGroup: g as (typeof s.bloodInventory.$inferInsert)["bloodGroup"], units })));
+    }
+    await tx.insert(s.donationDrives).values(data.drives().map((d) => ({ orgId: bankIds[d.bank], title: d.title, startsAt: d.startsAt, address: d.address, isDemo: true })));
+
     await tx.insert(s.ambulances).values(data.ambulances.map(({ hospitalIndex, ...a }) => ({
       ...a, orgId: hospitalIds[hospitalIndex], isDemo: true,
     })));

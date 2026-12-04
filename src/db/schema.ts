@@ -289,7 +289,7 @@ export const prescriptions = pgTable("prescriptions", {
 export const prescriptionItems = pgTable("prescription_items", {
   id: uuid("id").primaryKey().defaultRandom(),
   prescriptionId: uuid("prescription_id").notNull().references(() => prescriptions.id, { onDelete: "cascade" }),
-  medicineName: text("medicine_name").notNull(), // free text until the Phase 7 medicines catalogue
+  medicineName: text("medicine_name").notNull(), // free text as the doctor wrote it; the medicines catalogue (Phase 7) is generic-only
   dose: text("dose").notNull(),
   frequency: text("frequency").notNull(),
   days: integer("days").notNull(),
@@ -437,3 +437,98 @@ export const ambulanceRequests = pgTable("ambulance_requests", {
   uniqueIndex("ambulance_requests_active_ambulance_uq").on(t.ambulanceId).where(sql`${t.status} in ('assigned', 'en_route', 'arrived', 'to_hospital')`),
   uniqueIndex("ambulance_requests_active_patient_uq").on(t.patientId).where(sql`${t.status} in ('assigned', 'en_route', 'arrived', 'to_hospital')`),
 ]);
+
+// ── Phase 7: medicine and blood networks (rules in src/server/network-rules.ts) ──
+
+// Generic name, strength and form only (no brand names).
+export const medicines = pgTable("medicines", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  genericName: text("generic_name").notNull(),
+  strength: text("strength").notNull(), // "500 mg", "100 mg/5 ml"
+  form: text("form").notNull(), // tablet, capsule, syrup, injection, inhaler, ...
+  category: text("category").notNull(),
+}, (t) => [
+  uniqueIndex("medicines_uq").on(t.genericName, t.strength, t.form),
+  index("medicines_name_idx").on(sql`lower(${t.genericName})`),
+]);
+
+// on_hand is the pharmacy's own count; reserving never changes it (see network-rules.ts). Stock is "reported", never "live".
+export const medicineInventory = pgTable("medicine_inventory", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  pharmacyId: uuid("pharmacy_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  medicineId: uuid("medicine_id").notNull().references(() => medicines.id, { onDelete: "cascade" }),
+  onHand: integer("on_hand").notNull().default(0),
+  priceBdt: numeric("price_bdt", { precision: 10, scale: 2 }).notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex("medicine_inventory_uq").on(t.pharmacyId, t.medicineId),
+  index("medicine_inventory_medicine_idx").on(t.medicineId),
+  check("medicine_inventory_on_hand_ck", sql`${t.onHand} >= 0`),
+]);
+
+export const holdStatusEnum = pgEnum("hold_status", ["held", "collected", "cancelled"]);
+
+export const medicineReservations = pgTable("medicine_reservations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  inventoryId: uuid("inventory_id").notNull().references(() => medicineInventory.id, { onDelete: "cascade" }),
+  patientId: text("patient_id").notNull().references(() => patients.userId, { onDelete: "cascade" }),
+  qty: integer("qty").notNull(),
+  status: holdStatusEnum("status").notNull().default("held"),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  createdAt: createdAt(),
+  collectedAt: timestamp("collected_at", { withTimezone: true }),
+}, (t) => [
+  index("medicine_reservations_inventory_idx").on(t.inventoryId, t.status),
+  index("medicine_reservations_patient_idx").on(t.patientId, t.createdAt.desc()),
+  check("medicine_reservations_qty_ck", sql`${t.qty} between 1 and 10`),
+]);
+
+// Blood banks are organizations of type blood_bank; units are as last reported by the bank.
+export const bloodInventory = pgTable("blood_inventory", {
+  bankId: uuid("bank_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  bloodGroup: bloodGroupEnum("blood_group").notNull(),
+  units: integer("units").notNull().default(0),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [primaryKey({ columns: [t.bankId, t.bloodGroup] }), check("blood_inventory_units_ck", sql`${t.units} >= 0`)]);
+
+export const bloodRequestStatusEnum = pgEnum("blood_request_status", ["open", "fulfilled", "cancelled"]);
+export const urgencyEnum = pgEnum("urgency", ["normal", "urgent", "critical"]);
+
+// Posted by a patient (org_id null) or by hospital staff for their hospital (org_id set). hospital_id is where the blood is
+// needed, never the patient's home. Donors see group, units, urgency, hospital and needed-by: no patient name or condition.
+export const bloodRequests = pgTable("blood_requests", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  requesterId: text("requester_id").notNull().references(() => profiles.userId, { onDelete: "cascade" }),
+  orgId: uuid("org_id").references(() => organizations.id, { onDelete: "cascade" }),
+  hospitalId: uuid("hospital_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  bloodGroup: bloodGroupEnum("blood_group").notNull(),
+  units: integer("units").notNull(),
+  urgency: urgencyEnum("urgency").notNull().default("urgent"),
+  neededBy: timestamp("needed_by", { withTimezone: true }).notNull(),
+  status: bloodRequestStatusEnum("status").notNull().default("open"),
+  createdAt: createdAt(),
+}, (t) => [
+  index("blood_requests_open_idx").on(t.status, t.bloodGroup),
+  index("blood_requests_requester_idx").on(t.requesterId, t.createdAt.desc()),
+  check("blood_requests_units_ck", sql`${t.units} between 1 and 10`),
+]);
+
+export const donorResponseEnum = pgEnum("donor_response", ["willing", "declined"]);
+
+export const bloodRequestResponses = pgTable("blood_request_responses", {
+  requestId: uuid("request_id").notNull().references(() => bloodRequests.id, { onDelete: "cascade" }),
+  donorId: text("donor_id").notNull().references(() => bloodDonors.userId, { onDelete: "cascade" }),
+  response: donorResponseEnum("response").notNull(),
+  createdAt: createdAt(),
+}, (t) => [primaryKey({ columns: [t.requestId, t.donorId] })]);
+
+export const donationDrives = pgTable("donation_drives", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+  address: text("address").notNull(),
+  createdBy: text("created_by").references(() => profiles.userId, { onDelete: "set null" }),
+  isDemo: boolean("is_demo").notNull().default(false),
+  createdAt: createdAt(),
+}, (t) => [index("donation_drives_starts_idx").on(t.startsAt)]);

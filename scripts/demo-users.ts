@@ -7,7 +7,7 @@ const BASE = process.env.BASE_URL ?? "http://localhost:3000";
 const PASSWORD = process.env.DEMO_USER_PASSWORD;
 
 type Demo = {
-  email: string; name: string; roles: ("patient" | "doctor" | "hospital_staff" | "hospital_admin" | "pharmacy" | "admin" | "chw")[];
+  email: string; name: string; roles: ("patient" | "doctor" | "hospital_staff" | "hospital_admin" | "pharmacy" | "admin" | "chw" | "donor" | "blood_bank")[];
   org?: { name: string; memberRole: string };
 };
 
@@ -23,6 +23,9 @@ const USERS: Demo[] = [
     org: { name: "Shefa Pharmacy", memberRole: "owner" } },
   { email: "demo-admin@example.com", name: "Platform Admin", roles: ["patient", "admin"] },
   { email: "demo-chw@example.com", name: "Nasima Akter (CHW)", roles: ["patient", "chw"] },
+  { email: "demo-donor@example.com", name: "Tanvir Hasan", roles: ["patient", "donor"] },
+  { email: "demo-bloodbank@example.com", name: "Mirpur Blood Bank Staff", roles: ["patient", "blood_bank"],
+    org: { name: "Mirpur Blood Transfusion Centre", memberRole: "staff" } },
 ];
 
 async function authUserId(u: Demo): Promise<string> {
@@ -67,6 +70,12 @@ async function main() {
         await uploadOwnReport(userId, demoLabReportPdf(), "Blood test (sample)", "lab", true);
       }
       await demoTracker(userId);
+    }
+    if (u.roles.includes("donor")) {
+      // A donor with a login, so "I can donate" can be shown end to end. Phone uses the unallocated +880 10 prefix.
+      await db.update(s.profiles).set({ phone: "+880 1000-000777" }).where(eq(s.profiles.userId, userId));
+      const donor = { bloodGroup: "O-" as const, area: "Mirpur 10", lat: 23.81, lng: 90.37, available: true, contactConsent: true, lastDonationAt: null };
+      await db.insert(s.bloodDonors).values({ userId, ...donor }).onConflictDoUpdate({ target: s.bloodDonors.userId, set: donor });
     }
     if (u.roles.includes("doctor")) {
       await db.insert(s.doctors).values({ userId, bmdcRegNo: "DEMO-A-00001", specialty: "Cardiology", qualifications: "MBBS, FCPS", feeBdt: 800 })

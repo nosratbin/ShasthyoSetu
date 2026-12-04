@@ -560,6 +560,124 @@ async function main() {
     return "pickup validated, nearest free (ICU) ambulance dispatched, double tap = same trip, 2 parallel SOS = 2 ambulances, no IDOR on tick/cancel/live query, cancel + completion free the ambulance, steps stamped";
   });
 
+  // Medicine: public search, 2-hour holds against reported stock, no overselling under a race, pharmacy collect and stock edits.
+  await step("medicine", async () => {
+    const patient = apiAs(await demoSignIn("demo-patient@example.com"));
+    const other = apiAs(await demoSignIn("demo-reception@example.com"));
+    const shop = apiAs(await demoSignIn("demo-pharmacy@example.com"));
+    const [inv] = (await pool.query(`select i.id, i.on_hand, i.price_bdt, i.pharmacy_id, p.is_24h, o.lat, o.lng from medicine_inventory i
+      join organizations o on o.id = i.pharmacy_id join pharmacies p on p.org_id = o.id
+      where o.name = 'Shefa Pharmacy' order by i.id limit 1`)).rows;
+    assert.ok(inv, "no stock at Shefa Pharmacy; run npm run db:seed");
+    const ids = [(await patient("/me")).body.id, (await other("/me")).body.id];
+    await pool.query("delete from medicine_reservations where inventory_id = $1 and patient_id = any($2)", [inv.id, ids]);
+    // Open around the clock for the test, with 5 on the shelf; restored below.
+    await pool.query("update pharmacies set is_24h = true where org_id = $1", [inv.pharmacy_id]);
+    await pool.query("update medicine_inventory set on_hand = 5 where id = $1", [inv.id]);
+    try {
+      const name = (await pool.query("select m.generic_name from medicines m join medicine_inventory i on i.medicine_id = m.id where i.id = $1", [inv.id])).rows[0].generic_name;
+      // Searched from the shop's own location so it ranks first (results are capped).
+      const searchUrl = `${BASE}/api/v1/medicines?q=${encodeURIComponent(name.slice(0, 5))}&lat=${inv.lat}&lng=${inv.lng}`;
+      const search = await (await fetch(searchUrl)).json();
+      const hit = search.results.find((r: { inventoryId: string }) => r.inventoryId === inv.id);
+      assert.equal(hit?.available, 5, "signed-out search shows reported units");
+      assert.ok(!("onHand" in hit), "raw counts stay internal");
+
+      const h = await patient("/medicine-holds", "POST", { inventoryId: inv.id, qty: 3 });
+      assert.equal(h.status, 201, JSON.stringify(h.body));
+      assert.equal((await patient("/medicine-holds", "POST", { inventoryId: inv.id, qty: 1 })).status, 409, "one hold per item");
+      const short = await other("/medicine-holds", "POST", { inventoryId: inv.id, qty: 3 });
+      assert.equal(short.status, 409);
+      assert.match(short.body.error, /Only 2/);
+      assert.equal((await shop(`/pharmacy/stock/${inv.id}`, "PATCH", { onHand: 2 })).status, 409, "stock below held units refused");
+      assert.equal((await patient(`/pharmacy/stock/${inv.id}`, "PATCH", { onHand: 9 })).status, 403, "patients cannot edit stock");
+      const board = await shop(`/pharmacy/stock?orgId=${inv.pharmacy_id}`);
+      assert.ok(board.body.holds.some((x: { id: string }) => x.id === h.body.id), "pharmacy sees the hold");
+      assert.equal((await shop(`/pharmacy/holds/${h.body.id}/collect`, "POST")).status, 200);
+      assert.equal((await pool.query("select on_hand from medicine_inventory where id = $1", [inv.id])).rows[0].on_hand, 2, "collect lowers stock");
+      assert.equal((await patient(`/medicine-holds/${h.body.id}/cancel`, "POST")).status, 404, "collected hold cannot be cancelled");
+
+      // Last unit, two people at once: exactly one gets it.
+      await pool.query("update medicine_inventory set on_hand = 1 where id = $1", [inv.id]);
+      const race = await Promise.all([patient, other].map((c) => c("/medicine-holds", "POST", { inventoryId: inv.id, qty: 1 })));
+      assert.deepEqual(race.map((r) => r.status).sort(), [201, 409], JSON.stringify(race.map((r) => r.body)));
+      // An expired hold frees its units with no cleanup job.
+      await pool.query("update medicine_reservations set expires_at = now() - interval '1 minute' where inventory_id = $1 and status = 'held'", [inv.id]);
+      const after = await (await fetch(searchUrl)).json();
+      assert.equal(after.results.find((r: { inventoryId: string }) => r.inventoryId === inv.id)?.available, 1, "expired hold no longer counts");
+    } finally {
+      await pool.query("delete from medicine_reservations where inventory_id = $1 and patient_id = any($2)", [inv.id, ids]);
+      await pool.query("update medicine_inventory set on_hand = $2, price_bdt = $3 where id = $1", [inv.id, inv.on_hand, inv.price_bdt]);
+      await pool.query("update pharmacies set is_24h = $2 where org_id = $1", [inv.pharmacy_id, inv.is_24h]);
+    }
+    return "public search, hold/one-per-item/only-N, stock edit below holds refused, collect lowers stock, last-unit race = 1 winner, expiry frees units";
+  });
+
+  // Blood: consent-gated donor contact, request cap, bank inventory and drives restricted to their own staff.
+  await step("blood", async () => {
+    const patient = apiAs(await demoSignIn("demo-patient@example.com"));
+    const other = apiAs(await demoSignIn("demo-reception@example.com"));
+    const donor = apiAs(await demoSignIn("demo-donor@example.com"));
+    const bank = apiAs(await demoSignIn("demo-bloodbank@example.com"));
+    const me = (await patient("/me")).body.id;
+    await pool.query("delete from blood_requests where requester_id = $1", [me]);
+    const hospitalId = (await pool.query("select org_id from hospitals order by org_id limit 1")).rows[0].org_id;
+    const shopId = (await pool.query("select id from organizations where type = 'pharmacy' limit 1")).rows[0].id;
+    const donorBefore = (await donor("/donor")).body.donor;
+    assert.ok(donorBefore, "demo donor missing; run npm run db:demo-users");
+    const [myBank] = (await bank("/blood-bank/inventory")).body.banks;
+    const unitsBefore = (await pool.query("select units from blood_inventory where bank_id = $1 and blood_group = 'O-'", [myBank.id])).rows[0]?.units ?? 0;
+    const drives: string[] = [];
+    const soon = new Date(Date.now() + 86_400_000).toISOString();
+    try {
+      const pub = await (await fetch(`${BASE}/api/v1/blood`)).json();
+      assert.ok(pub.banks.length >= 2 && pub.drives.length >= 1, "public bank stock and drives");
+      const req = { hospitalId, bloodGroup: "AB+", units: 2, urgency: "urgent", neededBy: soon };
+      assert.equal((await patient("/blood-requests", "POST", { ...req, hospitalId: shopId })).status, 400, "must be a hospital");
+      assert.equal((await patient("/blood-requests", "POST", { ...req, neededBy: new Date(Date.now() - 60_000).toISOString() })).status, 400);
+      assert.equal((await patient("/blood-requests", "POST", { ...req, orgId: hospitalId })).status, 403, "only staff post for a hospital");
+      const r = await patient("/blood-requests", "POST", req);
+      assert.equal(r.status, 201, JSON.stringify(r.body));
+
+      const seen = (await donor("/donor/requests")).body.requests.find((x: { id: string }) => x.id === r.body.id);
+      assert.ok(seen, "compatible donor sees the request");
+      assert.ok(!("requesterId" in seen), "no patient identity for donors");
+      assert.deepEqual((await patient(`/blood-requests/${r.body.id}/contacts`)).body.donors, [], "no contact before a yes");
+      assert.equal((await donor(`/donor/requests/${r.body.id}`, "POST", { response: "willing" })).status, 200);
+      const contacts = (await patient(`/blood-requests/${r.body.id}/contacts`)).body.donors;
+      assert.equal(contacts.length, 1);
+      assert.equal(contacts[0].phone, donorBefore.phone);
+      assert.equal((await other(`/blood-requests/${r.body.id}/contacts`)).status, 404, "nobody else sees donor phones");
+      const { phone, ...rest } = donorBefore;
+      await donor("/donor", "PUT", { ...rest, phone, contactConsent: false });
+      assert.deepEqual((await patient(`/blood-requests/${r.body.id}/contacts`)).body.donors, [], "withdrawn consent hides the phone");
+      await donor("/donor", "PUT", { ...rest, phone, contactConsent: true });
+      assert.equal((await patient(`/blood-requests/${r.body.id}/close`, "POST", { status: "fulfilled" })).status, 200);
+      assert.deepEqual((await patient(`/blood-requests/${r.body.id}/contacts`)).body.donors, [], "closed request hides phones");
+
+      for (let i = 0; i < 3; i++) assert.equal((await patient("/blood-requests", "POST", req)).status, 201);
+      assert.equal((await patient("/blood-requests", "POST", req)).status, 409, "open request cap");
+
+      assert.equal((await bank("/blood-bank/inventory", "PUT", { bankId: myBank.id, bloodGroup: "O-", units: unitsBefore + 1 })).status, 200);
+      const otherBank = (await pool.query("select id from organizations where type = 'blood_bank' and id <> $1 limit 1", [myBank.id])).rows[0].id;
+      assert.equal((await bank("/blood-bank/inventory", "PUT", { bankId: otherBank, bloodGroup: "O-", units: 1 })).status, 403, "own bank only");
+      assert.equal((await patient("/blood-bank/inventory", "PUT", { bankId: myBank.id, bloodGroup: "O-", units: 1 })).status, 403);
+
+      const drive = { orgId: myBank.id, title: "Smoke drive", startsAt: soon, address: "Mirpur-10" };
+      assert.equal((await bank("/drives", "POST", { ...drive, startsAt: new Date(Date.now() - 60_000).toISOString() })).status, 400);
+      const d = await bank("/drives", "POST", drive);
+      assert.equal(d.status, 201, JSON.stringify(d.body));
+      drives.push(d.body.id);
+      assert.equal((await patient("/drives", "POST", drive)).status, 403);
+    } finally {
+      await pool.query("delete from blood_requests where requester_id = $1", [me]);
+      if (drives.length) await pool.query("delete from donation_drives where id = any($1)", [drives]);
+      await pool.query("update blood_inventory set units = $2 where bank_id = $1 and blood_group = 'O-'", [myBank.id, unitsBefore]);
+      await pool.query("update blood_donors set contact_consent = $2 where user_id = (select user_id from profiles where phone = $1)", [donorBefore.phone, donorBefore.contactConsent]);
+    }
+    return "hospital-only requests, donor sees no patient identity, phone only after yes + consent + owner + open, cap 3, bank/drive edits own-org only";
+  });
+
   // Gemini: model reachable, and the fictional sample report gets a summary with code-decided flags.
   await step("gemini", async () => {
     if (!geminiConfigured()) return "SKIP  no GEMINI_API_KEY";

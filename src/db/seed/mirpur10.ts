@@ -155,3 +155,62 @@ export function doctorSeed(now = new Date()) {
     })),
   }));
 }
+
+// ── Phase 7: generic medicines (real generic names only, no brands), pharmacy stock, blood banks, donation drives ──
+
+export const MEDICINES: { genericName: string; strength: string; form: string; category: string; price: number }[] = [
+  { genericName: "Paracetamol", strength: "500 mg", form: "tablet", category: "Pain & fever", price: 1.2 },
+  { genericName: "Paracetamol", strength: "120 mg/5 ml", form: "syrup", category: "Pain & fever", price: 35 },
+  { genericName: "Ibuprofen", strength: "400 mg", form: "tablet", category: "Pain & fever", price: 2.5 },
+  { genericName: "Omeprazole", strength: "20 mg", form: "capsule", category: "Stomach", price: 5 },
+  { genericName: "Esomeprazole", strength: "20 mg", form: "tablet", category: "Stomach", price: 7 },
+  { genericName: "Oral rehydration salts", strength: "10.25 g", form: "sachet", category: "Stomach", price: 6 },
+  { genericName: "Metronidazole", strength: "400 mg", form: "tablet", category: "Antibiotics", price: 1.5 },
+  { genericName: "Amoxicillin", strength: "500 mg", form: "capsule", category: "Antibiotics", price: 6 },
+  { genericName: "Azithromycin", strength: "500 mg", form: "tablet", category: "Antibiotics", price: 35 },
+  { genericName: "Ciprofloxacin", strength: "500 mg", form: "tablet", category: "Antibiotics", price: 14 },
+  { genericName: "Cefixime", strength: "200 mg", form: "capsule", category: "Antibiotics", price: 35 },
+  { genericName: "Metformin", strength: "500 mg", form: "tablet", category: "Diabetes", price: 4 },
+  { genericName: "Gliclazide", strength: "80 mg", form: "tablet", category: "Diabetes", price: 8 },
+  { genericName: "Insulin (human, premixed 30/70)", strength: "100 IU/ml", form: "injection", category: "Diabetes", price: 420 },
+  { genericName: "Amlodipine", strength: "5 mg", form: "tablet", category: "Heart & blood pressure", price: 5 },
+  { genericName: "Losartan", strength: "50 mg", form: "tablet", category: "Heart & blood pressure", price: 8 },
+  { genericName: "Atorvastatin", strength: "10 mg", form: "tablet", category: "Heart & blood pressure", price: 10 },
+  { genericName: "Aspirin", strength: "75 mg", form: "tablet", category: "Heart & blood pressure", price: 1 },
+  { genericName: "Salbutamol", strength: "100 mcg/dose", form: "inhaler", category: "Breathing", price: 250 },
+  { genericName: "Montelukast", strength: "10 mg", form: "tablet", category: "Breathing", price: 16 },
+  { genericName: "Cetirizine", strength: "10 mg", form: "tablet", category: "Allergy", price: 3 },
+  { genericName: "Fexofenadine", strength: "120 mg", form: "tablet", category: "Allergy", price: 9 },
+  { genericName: "Iron + folic acid", strength: "200 mg + 0.4 mg", form: "tablet", category: "Pregnancy & vitamins", price: 1.5 },
+  { genericName: "Calcium + vitamin D3", strength: "500 mg + 200 IU", form: "tablet", category: "Pregnancy & vitamins", price: 7 },
+  { genericName: "Zinc sulfate", strength: "20 mg", form: "tablet", category: "Pregnancy & vitamins", price: 2 },
+  { genericName: "Levothyroxine", strength: "50 mcg", form: "tablet", category: "Thyroid", price: 2 },
+  { genericName: "Domperidone", strength: "10 mg", form: "tablet", category: "Stomach", price: 2.5 },
+  { genericName: "Clotrimazole", strength: "1%", form: "cream", category: "Skin", price: 60 },
+  { genericName: "Chlorhexidine", strength: "7.1%", form: "gel", category: "Baby care", price: 45 },
+  { genericName: "Paracetamol", strength: "80 mg/ml", form: "drops", category: "Baby care", price: 40 },
+];
+
+/** Stock for one pharmacy: a deterministic subset of the medicines, some out of stock. */
+export function pharmacyStock(pharmacyIndex: number) {
+  return MEDICINES.flatMap((m, j) => {
+    if ((pharmacyIndex + j) % 3 === 0) return [];
+    const onHand = (pharmacyIndex * 7 + j * 13) % 9 === 0 ? 0 : 5 + ((pharmacyIndex * 11 + j * 17) % 60);
+    const price = +(m.price * (1 + ((pharmacyIndex + j) % 5) * 0.03)).toFixed(2);
+    return [{ medicineIndex: j, onHand, price }];
+  });
+}
+
+export const bloodBanks = [
+  { name: "Mirpur Blood Transfusion Centre", nameBn: "মিরপুর রক্ত সঞ্চালন কেন্দ্র", address: "Mirpur 10 roundabout, Dhaka", phone: demoPhone(400), ...jitter(1.5),
+    units: { "A+": 14, "A-": 2, "B+": 21, "B-": 1, "AB+": 6, "AB-": 0, "O+": 18, "O-": 3 } },
+  { name: "Pallabi Voluntary Blood Bank", nameBn: "পল্লবী স্বেচ্ছা রক্ত ব্যাংক", address: "Pallabi, Mirpur 12, Dhaka", phone: demoPhone(401), ...jitter(2.5),
+    units: { "A+": 9, "A-": 0, "B+": 12, "B-": 2, "AB+": 3, "AB-": 1, "O+": 11, "O-": 0 } },
+];
+
+/** Upcoming drives relative to the seed day. */
+export const drives = (now = new Date()) => [
+  { bank: 0, title: "Community blood drive", days: 6, address: "Mirpur 10 community centre" },
+  { bank: 1, title: "Student blood donation camp", days: 13, address: "Pallabi, Mirpur 12" },
+  { bank: 0, title: "Friday morning donation camp", days: 20, address: "Senpara Parbata, Mirpur" },
+].map((d) => ({ ...d, startsAt: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + d.days, 3, 0)) })); // 09:00 Dhaka

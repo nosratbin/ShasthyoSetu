@@ -1,19 +1,21 @@
 import Link from "next/link";
+import Image from "next/image";
 
 const NAV = [
   { href: "/doctors", label: "Doctors" },
   { href: "/map", label: "Map" },
   { href: "/icu", label: "ICU beds" },
-  { href: "/pharmacies", label: "Pharmacies" },
-  { href: "/donors", label: "Blood donors" },
+  { href: "/medicines", label: "Medicines" },
+  { href: "/blood", label: "Blood" },
 ] as const;
 
 export function SiteHeader() {
   return (
     <header className="sticky top-0 z-[1000] border-b border-hairline bg-background/90 backdrop-blur">
       <div className="mx-auto flex h-16 w-full max-w-6xl items-center gap-4 px-4 sm:px-6">
-        <Link href="/" className="font-semibold text-ink-deep">
-          ShasthyoSetu <span className="font-normal text-muted-foreground">· স্বাস্থ্য সেতু</span>
+        <Link href="/" className="flex items-center gap-2 font-semibold text-ink-deep">
+          <Image src="/logo.svg" alt="" width={48} height={34} priority />
+          <span>ShasthyoSetu <span className="hidden font-normal text-muted-foreground sm:inline">· স্বাস্থ্য সেতু</span></span>
         </Link>
         <nav aria-label="Directory" className="ml-auto hidden gap-1 md:flex">
           {NAV.map((n) => (

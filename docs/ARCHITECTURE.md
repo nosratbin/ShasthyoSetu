@@ -29,7 +29,7 @@ Status legend: ✅ done · 🟡 in progress · ⬜ pending · 🧪 mock/demo (cl
 | Auth UI | Better Auth UI (shadcn registry) on top of `@neon/auth` | Sign-in, sign-up, reset password without hand-rolled forms. |
 | Env validation | `@t3-oss/env-nextjs` + `server-only` | Missing secrets fail at startup; server modules can't leak into the browser bundle. |
 
-**Hosting:** Vercel (web + API) and Neon (DB, auth, storage, AI gateway, realtime). Railway is not needed.
+**Hosting:** Vercel (web + API, `vercel.json`, region `sin1` next to the Neon database in Singapore) and Neon (DB, auth, storage, AI gateway, realtime). `railway.json` is kept as an alternative host for the same app.
 
 ---
 
@@ -104,7 +104,6 @@ erDiagram
   organizations ||--o{ org_members : employs
   organizations ||--o| hospitals : "type=hospital/ngo/clinic/uhc"
   organizations ||--o| pharmacies : "type=pharmacy"
-  organizations ||--o| blood_banks : "type=blood_bank"
   organizations ||--o{ ambulances : operates
   organizations ||--o{ subsidy_programs : offers
 
@@ -132,7 +131,7 @@ erDiagram
   medicines ||--o{ medicine_inventory : "stocked as"
   medicine_inventory ||--o{ medicine_reservations : reserved
 
-  blood_banks ||--o{ blood_inventory : holds
+  organizations ||--o{ blood_inventory : "holds (type=blood_bank)"
   users ||--o| blood_donors : "registers as"
   blood_requests ||--o{ blood_request_responses : gets
   blood_donors ||--o{ blood_request_responses : sends
@@ -188,15 +187,14 @@ All ids are `uuid` (`gen_random_uuid()`), all tables have `created_at timestampt
 | `prescriptions` / `prescription_items` | record_id; medicine_id, dose, frequency, days | |
 | `diagnostic_reports` | patient_id, org_id, uploaded_by, title, kind, file_key, mime, size_bytes, sha256 | check(size_bytes <= 10 MB) |
 | `report_summaries` | report_id unique, lang, summary_md, flagged_values jsonb, model, created_at | |
-| `medicines` | generic_name, brand_name, strength, form, category | idx(lower(brand_name)), idx(lower(generic_name)) |
+| `medicines` | generic_name, strength, form, category (generic only, no brand names) | unique(generic_name, strength, form), idx(lower(generic_name)) |
 | `pharmacies` | org_id PK, license_no, open_hours jsonb (per weekday), is_24h, categories text[] | |
-| `medicine_inventory` | pharmacy_id, medicine_id, qty, price_bdt, updated_at, source(`live`,`demo`) | unique(pharmacy_id, medicine_id) |
-| `medicine_reservations` | inventory_id, patient_id, qty, status, expires_at | |
-| `blood_banks` | org_id PK, license_no | |
-| `blood_inventory` | bank_id, blood_group, units, updated_at | unique(bank_id, blood_group) |
+| `medicine_inventory` | pharmacy_id, medicine_id, on_hand (≥ 0), price_bdt, updated_at | unique(pharmacy_id, medicine_id). on_hand is the pharmacy's own count and reserving never changes it: free units = on_hand − live holds (held and unexpired), so expiry needs no job. Collecting a hold lowers on_hand in the same transaction; a stock edit below held units is refused. No `source` column: demo rows are flagged on the organisation. |
+| `medicine_reservations` | inventory_id, patient_id, qty (1–10), status(`held,collected,cancelled`), expires_at (2 h), collected_at | Reserve locks the inventory row; one live hold per item, max 5, only at a pharmacy open now. |
+| `blood_inventory` | bank_id (organization of type blood_bank; no separate blood_banks table), blood_group, units, updated_at | PK(bank_id, blood_group) |
 | `blood_donors` | user_id PK, blood_group, area (general, not exact), lat/lng (rounded to ~1 km), last_donation_at, available bool, contact_consent bool | idx(blood_group, available) |
-| `blood_requests` / `blood_request_responses` | requester (patient or hospital org), blood_group, units, urgency, needed_by, status; donor_id, response | |
-| `donation_drives` | organizer org, title, date, location | (community blood drives) |
+| `blood_requests` / `blood_request_responses` | requester_id, org_id (set for hospital posts), hospital_id (where blood is needed, from the list), blood_group, units, urgency, needed_by (≤ 7 days), status; donor_id, response | Max 3 open per requester. Donors see no patient identity. A donor's phone is read through `canSeeDonorContact` on every request (consent + yes + owner + open) and never stored on the request. |
+| `donation_drives` | org_id, title, starts_at (future only), address, created_by | Created by blood bank or hospital staff for their own org. |
 | `ambulances` | org_id, reg_no unique, driver_name, driver_phone, kind(`basic`,`icu`), status(`available,dispatched,offline`), lat, lng, location_updated_at, is_demo | idx(status) |
 | `ambulance_requests` | patient_id nullable, caller_phone, pickup_lat/lng, need_icu, ambulance_id, start_lat/lng, destination_org_id, status enum(`assigned,en_route,arrived,to_hospital,completed,cancelled`), assigned_at … cancelled_at, is_demo. A row exists only once an ambulance is assigned. `share_emergency_info` deferred to the crew view | idx(status), idx(patient_id, assigned_at), unique active per ambulance and per patient |
 | `referrals` | patient_id, from_org_id, to_org_id, from_doctor_id, reason, urgency, status(`sent,accepted,rejected,completed`), grant_id (records travel with consent) | |
@@ -242,7 +240,7 @@ Analytics are SQL views over `appointments`, `referrals`, `health_logs` that **g
 
 ## 7. Safety rules that are built in, not bolted on
 
-- **No fake live data.** Every demo row has `is_demo`/`source='demo'`; the UI shows a "Demo data" badge and "updated X ago". Bed/ICU numbers say "reported by hospital at …", never "live".
+- **No fake live data.** Every demo row has `is_demo` in data (never announced in the UI). Bed/ICU numbers, medicine stock and blood units say "reported … ago, call to confirm", never "live".
 - **Demo organisations are fictional.** Mirpur-10 demo hospitals, pharmacies and donors use invented names at plausible coordinates, so we never publish made-up bed counts or phone numbers under a real hospital's name.
 - **Emergency numbers are real and shown everywhere help is needed:** 999 (national emergency) and 16263 (Shasthyo Batayon health helpline).
 - **AI guard (summarizer + assistant):** system prompt forbids diagnosis and prescribing; the model only extracts values and the lab's printed range, and code (not the model) marks values above/below range; output is schema-checked and any summary with diagnosis or dosing words (English + Bangla) is replaced by a safe fallback; a pre-check routes emergency phrases (chest pain, can't breathe, unconscious, heavy bleeding, stroke signs, suicidal thoughts — Bangla + English) straight to an emergency card with 999 / ambulance button before any model call; every answer ends with "consult a doctor"; patient health context is sent only if the patient toggled consent for that conversation.
@@ -292,7 +290,7 @@ Each phase ends with: unit tests passing, `npm run build` passing, a smoke run a
 | Phase 4 Records & AI summarizer | ✅ (AI summaries for sample reports only until a paid Gemini key) |
 | Phase 5 Tracking | ✅ (reminders are in-app/browser only until Phase 10 push) |
 | Phase 6 Ambulance | ✅ (simulated trips; patients only; crew view in Phase 10) |
-| Phase 7 Medicine & blood | ⬜ |
+| Phase 7 Medicine & blood | ✅ (stock and units as reported, never live; donors see requests on /donor, no push until Phase 10) |
 | Phase 8 Collaboration | ⬜ |
 | Phase 9 Feedback, admin, assistant | ⬜ |
 | Phase 10 Notifications, PWA & crew | ⬜ |
