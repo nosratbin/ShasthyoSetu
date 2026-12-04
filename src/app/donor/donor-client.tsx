@@ -14,7 +14,7 @@ type Donor = { bloodGroup: string; area: string; lat: number; lng: number; lastD
 type Req = { id: string; bloodGroup: string; units: number; urgency: string; neededBy: Date; hospital: string; hospitalAddress: string; myResponse: "willing" | "declined" | null };
 
 const MIRPUR10 = { lat: 23.8069, lng: 90.3687 };
-const field = "flex flex-col gap-2 text-[15px] font-semibold";
+const field = "flex flex-col gap-2 min-w-0 text-[15px] font-semibold";
 
 export function DonorForm({ donor }: { donor: Donor | null }) {
   const router = useRouter();
@@ -43,7 +43,7 @@ export function DonorForm({ donor }: { donor: Donor | null }) {
     <form action={save} className="mt-8 grid gap-5 rounded-2xl border border-hairline p-6 sm:grid-cols-2">
       <label className={field}>
         Blood group
-        <select name="bloodGroup" defaultValue={donor?.bloodGroup} required className="h-11 rounded-md border border-input bg-background px-3 text-base font-normal">
+        <select name="bloodGroup" defaultValue={donor?.bloodGroup} required className="h-11 w-full min-w-0 rounded-md border border-input bg-background px-3 text-base font-normal">
           {BLOOD_GROUPS.map((g) => <option key={g}>{g}</option>)}
         </select>
       </label>

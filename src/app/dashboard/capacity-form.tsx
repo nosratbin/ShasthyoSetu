@@ -14,11 +14,11 @@ export function CapacityForm(h: Props) {
       <p className="text-sm text-muted-foreground">Last reported {h.reported}</p>
       <input type="hidden" name="orgId" value={h.orgId} />
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
-        <label className="flex flex-col gap-2 font-semibold">
+        <label className="flex min-w-0 flex-col gap-2 font-semibold">
           Free general beds (of {h.bedsTotal})
           <Input name="bedsFree" type="number" min={0} max={h.bedsTotal} defaultValue={h.bedsFree} required className="h-11 text-base" />
         </label>
-        <label className="flex flex-col gap-2 font-semibold">
+        <label className="flex min-w-0 flex-col gap-2 font-semibold">
           Free ICU beds (of {h.icuTotal})
           <Input name="icuFree" type="number" min={0} max={h.icuTotal} defaultValue={h.icuFree} required className="h-11 text-base" />
         </label>

@@ -109,11 +109,11 @@ export function CardEditor({ card }: { card: Editable }) {
       setPending(false);
     }
   };
-  const field = "flex flex-col gap-2 font-semibold";
+  const field = "flex flex-col gap-2 min-w-0 font-semibold";
   return (
     <form action={save} className="mt-4 grid gap-5 rounded-2xl border border-hairline p-6 sm:grid-cols-2">
       <label className={field}>Blood group
-        <select name="bloodGroup" defaultValue={card.bloodGroup ?? ""} className="h-11 rounded-lg border border-input bg-background px-3 text-base font-normal">
+        <select name="bloodGroup" defaultValue={card.bloodGroup ?? ""} className="h-11 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-base font-normal">
           <option value="">Not known</option>
           {BLOOD_GROUPS.map((g) => <option key={g}>{g}</option>)}
         </select>

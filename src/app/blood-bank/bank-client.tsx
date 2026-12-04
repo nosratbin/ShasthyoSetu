@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { TimeAgo } from "@/components/time-ago";
 
-const field = "flex flex-col gap-2 text-[15px] font-semibold";
+const field = "flex flex-col gap-2 min-w-0 text-[15px] font-semibold";
 
 export function BankUnits({ bankId, name, units, updatedAt }: { bankId: string; name: string; units: Partial<Record<string, number>>; updatedAt: Date | null }) {
   const router = useRouter();
@@ -59,7 +59,7 @@ export function DriveForm({ orgs }: { orgs: { id: string; name: string }[] }) {
       <h2 className="text-xl sm:col-span-2">Announce a donation drive</h2>
       <label className={field}>
         Organised by
-        <select name="orgId" className="h-11 rounded-md border border-input bg-background px-3 text-base font-normal">
+        <select name="orgId" className="h-11 w-full min-w-0 rounded-md border border-input bg-background px-3 text-base font-normal">
           {orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
         </select>
       </label>

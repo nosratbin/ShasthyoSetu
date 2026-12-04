@@ -20,8 +20,8 @@ export function SessionForm({ affiliations }: { affiliations: { id: string; orgN
     toast.success("Session added");
     router.refresh();
   };
-  const field = "flex flex-col gap-2 font-semibold";
-  const select = "h-11 rounded-lg border border-input bg-background px-3 text-base font-normal";
+  const field = "flex flex-col gap-2 min-w-0 font-semibold";
+  const select = "h-11 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-base font-normal";
   return (
     <form action={submit} className="mt-6 grid gap-4 rounded-2xl border border-hairline p-6 sm:grid-cols-2">
       <p className="text-lg font-semibold sm:col-span-2">Add a session <span className="font-normal text-muted-foreground">(Dhaka time)</span></p>

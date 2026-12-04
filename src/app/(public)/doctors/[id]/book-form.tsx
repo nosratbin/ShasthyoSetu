@@ -42,7 +42,7 @@ export function BookForm({ sessions }: { sessions: Session[] }) {
           </label>
         ))}
       </fieldset>
-      <label className="flex flex-col gap-2 font-semibold">
+      <label className="flex min-w-0 flex-col gap-2 font-semibold">
         Reason for visit <span className="text-sm font-normal text-muted-foreground">Optional. Only the doctor sees it.</span>
         <Textarea name="reason" maxLength={300} rows={3} className="text-base font-normal" />
       </label>

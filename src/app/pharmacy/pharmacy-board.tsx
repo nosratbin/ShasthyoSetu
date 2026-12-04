@@ -73,11 +73,11 @@ export function PharmacyBoard({ shops, shopId, stock, holds }: { shops: { id: st
                   <p className="font-semibold">{s.genericName} {s.strength}</p>
                   <p className="text-sm text-muted-foreground">{s.form}{s.held ? ` · ${s.held} on hold` : ""} · updated <TimeAgo at={s.updatedAt} /></p>
                 </div>
-                <label className="flex flex-col gap-1 text-sm font-semibold">
+                <label className="flex min-w-0 flex-col gap-1 text-sm font-semibold">
                   On shelf
                   <Input name="onHand" type="number" min={s.held} defaultValue={s.onHand} required className="h-11 w-24 text-base" />
                 </label>
-                <label className="flex flex-col gap-1 text-sm font-semibold">
+                <label className="flex min-w-0 flex-col gap-1 text-sm font-semibold">
                   Price ৳
                   <Input name="priceBdt" type="number" min={0} step="0.01" defaultValue={Number(s.priceBdt)} required className="h-11 w-28 text-base" />
                 </label>

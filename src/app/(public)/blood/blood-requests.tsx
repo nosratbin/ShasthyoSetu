@@ -14,8 +14,8 @@ import { TimeAgo } from "@/components/time-ago";
 type Req = { id: string; bloodGroup: string; units: number; urgency: string; neededBy: Date; status: string; hospital: string; willing: number; orgId: string | null; open: boolean };
 type Contact = { name: string; phone: string | null; bloodGroup: string; area: string };
 
-const field = "flex flex-col gap-2 text-[15px] font-semibold";
-const select = "h-11 rounded-md border border-input bg-background px-3 text-base font-normal";
+const field = "flex flex-col gap-2 min-w-0 text-[15px] font-semibold";
+const select = "h-11 w-full min-w-0 rounded-md border border-input bg-background px-3 text-base font-normal";
 
 type Org = { id: string; name: string };
 

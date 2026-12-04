@@ -32,8 +32,8 @@ export function CheckIn({ orgs, canUpload }: { orgs: Org[]; canUpload: boolean }
   return (
     <div className="mt-8 grid gap-6">
       {orgs.length > 1 && (
-        <label className="flex flex-col gap-2 font-semibold">Hospital
-          <select value={orgId} onChange={(e) => { setOrgId(e.target.value); reset(); }} className="h-11 rounded-lg border border-input bg-background px-3 text-base font-normal">
+        <label className="flex min-w-0 flex-col gap-2 font-semibold">Hospital
+          <select value={orgId} onChange={(e) => { setOrgId(e.target.value); reset(); }} className="h-11 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-base font-normal">
             {orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
           </select>
         </label>
@@ -66,7 +66,7 @@ export function CheckIn({ orgs, canUpload }: { orgs: Org[]; canUpload: boolean }
           <p className="text-muted-foreground">The patient sees it in their records. You cannot open their file afterwards.</p>
           <ReportUpload endpoint="/api/v1/checkin/reports">
             <input type="hidden" name="orgId" value={orgId} />
-            <label className="flex flex-col gap-2 font-semibold sm:col-span-2">Patient&apos;s Health ID
+            <label className="flex min-w-0 flex-col gap-2 font-semibold sm:col-span-2">Patient&apos;s Health ID
               <Input name="healthId" required placeholder="SS-…" className="h-11 font-mono text-base font-normal" />
             </label>
           </ReportUpload>
@@ -221,8 +221,8 @@ function RequestAccess({ orgId, patient, onSent, onCancel }: {
   return (
     <form action={send} className="grid gap-5 rounded-2xl border border-hairline p-6">
       <h2 className="text-xl">Ask the patient for access</h2>
-      <label className="flex flex-col gap-2 font-semibold">Treating doctor
-        <select name="doctorId" required className="h-11 rounded-lg border border-input bg-background px-3 text-base font-normal">
+      <label className="flex min-w-0 flex-col gap-2 font-semibold">Treating doctor
+        <select name="doctorId" required className="h-11 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-base font-normal">
           {doctors.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
         </select>
       </label>
@@ -232,8 +232,8 @@ function RequestAccess({ orgId, patient, onSent, onCancel }: {
         <label className="flex min-h-11 items-center gap-3"><input type="checkbox" name="scopes" value="reports" className="size-5" /> Test reports</label>
         <label className="flex min-h-11 items-center gap-3"><input type="checkbox" name="scopes" value="prescriptions" className="size-5" /> Prescriptions</label>
       </fieldset>
-      <label className="flex flex-col gap-2 font-semibold">For how long
-        <select name="durationHours" defaultValue={24} className="h-11 rounded-lg border border-input bg-background px-3 text-base font-normal">
+      <label className="flex min-w-0 flex-col gap-2 font-semibold">For how long
+        <select name="durationHours" defaultValue={24} className="h-11 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-base font-normal">
           {DURATIONS.map((d) => <option key={d.h} value={d.h}>{d.label}</option>)}
         </select>
       </label>

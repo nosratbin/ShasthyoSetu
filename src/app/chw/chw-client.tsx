@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { EmergencyCard } from "@/components/emergency-card";
 
-const field = "flex flex-col gap-2 font-semibold";
+const field = "flex flex-col gap-2 min-w-0 font-semibold";
 const input = "h-11 text-base font-normal";
 
 /** Record a home visit by the patient's Health ID; an optional BP reading goes into the patient's tracker. */
@@ -53,7 +53,7 @@ export function VisitForm({ orgs }: { orgs: { id: string; name: string }[] }) {
         <label className={field}>BP top number <span className="text-sm font-normal text-muted-foreground">Optional</span><Input name="systolic" type="number" inputMode="numeric" min={50} max={300} className={input} /></label>
         <label className={field}>BP bottom number<Input name="diastolic" type="number" inputMode="numeric" min={20} max={200} className={input} /></label>
         <label className={`${field} sm:col-span-2`}>Refer to <span className="text-sm font-normal text-muted-foreground">Optional</span>
-          <select name="referredOrgId" defaultValue="" className="h-11 rounded-lg border border-input bg-background px-3 text-base font-normal">
+          <select name="referredOrgId" defaultValue="" className="h-11 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-base font-normal">
             <option value="">No referral</option>
             {orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
           </select>

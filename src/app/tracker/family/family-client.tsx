@@ -11,7 +11,7 @@ async function call(url: string, init?: RequestInit) {
   if (!res.ok) throw new Error(body.error ?? `Request failed (${res.status})`);
   return body;
 }
-const field = "flex flex-col gap-2 font-semibold";
+const field = "flex flex-col gap-2 min-w-0 font-semibold";
 const input = "h-11 text-base font-normal";
 
 /** Small form that posts JSON built from its fields, shows errors inline and refreshes the page on success. */

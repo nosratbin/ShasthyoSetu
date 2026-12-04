@@ -39,7 +39,7 @@ async function Checkout({ params }: Pick<PageProps<"/pay/[paymentId]">, "params"
       <dl className="mt-4 grid gap-2 text-[15px]">
         <div className="flex justify-between gap-4"><dt className="text-muted-foreground">To</dt><dd>{p.orgName}</dd></div>
         <div className="flex justify-between gap-4"><dt className="text-muted-foreground">For</dt><dd>{p.doctorName}</dd></div>
-        <div className="flex justify-between gap-4"><dt className="text-muted-foreground">Reference</dt><dd className="font-mono">{p.providerRef}</dd></div>
+        <div className="flex justify-between gap-4"><dt className="text-muted-foreground">Reference</dt><dd className="min-w-0 text-right font-mono break-all">{p.providerRef}</dd></div>
       </dl>
       <p className="mt-4 text-4xl font-semibold">৳{Number(p.amountBdt).toFixed(2)}</p>
       <MockCheckout paymentId={p.id} appointmentId={p.appointmentId} status={p.status} />

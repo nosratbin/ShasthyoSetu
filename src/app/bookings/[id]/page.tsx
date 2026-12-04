@@ -63,10 +63,10 @@ async function Booking({ params }: Pick<PageProps<"/bookings/[id]">, "params">) 
         <section aria-labelledby="receipt-h" className="mt-8 rounded-2xl border-2 border-primary p-6">
           <h2 id="receipt-h" className="text-xl">Receipt</h2>
           <dl className="mt-3 grid gap-1 text-[15px]">
-            <div className="flex justify-between gap-4"><dt>Receipt no.</dt><dd className="font-mono">{p.receiptNo}</dd></div>
+            <div className="flex justify-between gap-4"><dt>Receipt no.</dt><dd className="min-w-0 text-right font-mono break-all">{p.receiptNo}</dd></div>
             <div className="flex justify-between gap-4"><dt>Paid</dt><dd>৳{Number(p.amountBdt).toFixed(2)}</dd></div>
             <div className="flex justify-between gap-4"><dt>Method</dt><dd>{METHOD_LABEL[p.method as Method] ?? p.method}</dd></div>
-            <div className="flex justify-between gap-4"><dt>Reference</dt><dd className="font-mono">{p.providerRef}</dd></div>
+            <div className="flex justify-between gap-4"><dt>Reference</dt><dd className="min-w-0 text-right font-mono break-all">{p.providerRef}</dd></div>
             <div className="flex justify-between gap-4"><dt>Date</dt><dd>{p.paidAt ? DHAKA_DT.format(p.paidAt) : ""}</dd></div>
           </dl>
           <PrintButton />

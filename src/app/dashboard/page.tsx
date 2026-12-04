@@ -11,14 +11,18 @@ import { ROLE_LABEL, ROLE_SECTIONS } from "@/lib/roles";
 import { Badge } from "@/components/ui/badge";
 import { UserButton } from "@/components/auth/user/user-button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { SiteHeader } from "@/components/site-header";
 
 export default function DashboardPage() {
   return (
-    <main className="mx-auto w-full max-w-5xl flex-1 px-6 py-10">
-      <Suspense fallback={<Skeleton className="h-40 w-full rounded-xl" />}>
-        <Dashboard />
-      </Suspense>
-    </main>
+    <>
+      <SiteHeader />
+      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-10 sm:px-6">
+        <Suspense fallback={<Skeleton className="h-40 w-full rounded-xl" />}>
+          <Dashboard />
+        </Suspense>
+      </main>
+    </>
   );
 }
 
@@ -28,12 +32,12 @@ async function Dashboard() {
 
   return (
     <>
-      <header className="flex items-center justify-between gap-4">
-        <div>
-          <p className="text-sm text-muted-foreground">Signed in as {user.email}</p>
-          <h1 className="text-3xl">Hello, {user.name || "there"}</h1>
+      <header className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-sm break-all text-muted-foreground">Signed in as {user.email}</p>
+          <h1 className="text-3xl break-words">Hello, {user.name || "there"}</h1>
         </div>
-        <UserButton />
+        <UserButton size="icon" className="shrink-0" />
       </header>
 
       {user.roles.map((role) => (

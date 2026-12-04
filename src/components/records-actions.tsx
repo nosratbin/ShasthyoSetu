@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { KIND_LABEL } from "./records-view";
 
-const field = "flex flex-col gap-2 font-semibold";
+const field = "flex flex-col gap-2 min-w-0 font-semibold";
 
 /** Upload form (multipart). Extra fields, such as the hospital's Health ID box, go in children. */
 export function ReportUpload({ endpoint, children }: { endpoint: string; children?: ReactNode }) {
@@ -38,7 +38,7 @@ export function ReportUpload({ endpoint, children }: { endpoint: string; childre
         <Input name="title" required maxLength={120} placeholder="e.g. Blood test, March" className="h-11 text-base font-normal" />
       </label>
       <label className={field}>Type
-        <select name="kind" defaultValue="lab" className="h-11 rounded-lg border border-input bg-background px-3 text-base font-normal">
+        <select name="kind" defaultValue="lab" className="h-11 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-base font-normal">
           {Object.entries(KIND_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </select>
       </label>

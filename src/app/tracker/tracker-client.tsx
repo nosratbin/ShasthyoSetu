@@ -14,9 +14,9 @@ async function call<T = unknown>(url: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 const TIME = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Dhaka", hour: "numeric", minute: "2-digit", hour12: true });
-const field = "flex flex-col gap-2 font-semibold";
+const field = "flex flex-col gap-2 min-w-0 font-semibold";
 const input = "h-11 text-base font-normal";
-const select = "h-11 rounded-lg border border-input bg-background px-3 text-base font-normal";
+const select = "h-11 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-base font-normal";
 
 export type Dose = { scheduleId: string; name: string; dose: string; at: string; status: "taken" | "skipped" | "missed" | "due" | "upcoming" };
 const STATUS: Record<Dose["status"], { label: string; cls: string }> = {

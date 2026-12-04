@@ -3,8 +3,8 @@ import { defineConfig } from "@neon/config/v1";
 export default defineConfig({
   // Declare your Neon services here
   preview: {
-    // Browser origins allowed to open live-query sockets; add the Vercel URL when deployed.
-    realtime: { allowedOrigins: ["http://localhost:3000"] },
+    // Browser origins allowed to open live-query sockets.
+    realtime: { allowedOrigins: ["http://localhost:3000", "https://shasthyosetu.vercel.app"] },
   },
   auth: true,
   aiGateway: true,
